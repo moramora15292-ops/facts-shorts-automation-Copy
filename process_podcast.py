@@ -582,10 +582,27 @@ def run_shortsflow(video_path: Path) -> dict:
     SHORTSFLOW_DIR.mkdir(parents=True, exist_ok=True)
     results_path = SHORTSFLOW_DIR / "results.json"
 
-    model = os.environ.get("LLM_MODEL", "qwen3:8b")
+    model = os.environ.get("LLM_MODEL", "qwen3:1.7b")
+    try:
+        candidate_count = int(os.environ.get("SHORTSFLOW_CLIP_COUNT", "8"))
+        max_workers = int(os.environ.get("SHORTSFLOW_MAX_WORKERS", "3"))
+    except ValueError:
+        fail("SHORTSFLOW_CLIP_COUNT and SHORTSFLOW_MAX_WORKERS must be integers.")
+    quality = os.environ.get("SHORTSFLOW_QUALITY", "medium").strip().lower()
+    preset = os.environ.get("SHORTSFLOW_PRESET", "veryfast").strip().lower()
+    high_quality = os.environ.get("SHORTSFLOW_HQ", "false").strip().lower() == "true"
+    if not 5 <= candidate_count <= 20:
+        fail("SHORTSFLOW_CLIP_COUNT must be between 5 and 20.")
+    if not 1 <= max_workers <= 4:
+        fail("SHORTSFLOW_MAX_WORKERS must be between 1 and 4.")
+    if quality not in {"low", "medium", "high", "ultra"}:
+        fail("SHORTSFLOW_QUALITY must be low, medium, high or ultra.")
+    if preset not in {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}:
+        fail("SHORTSFLOW_PRESET is not a supported FFmpeg x264 preset.")
+
     command = [
         "shortsflow", "clip", str(video_path.resolve()),
-        "--count", "10",
+        "--count", str(candidate_count),
         "--captions",
         "--session_dir", str(SHORTSFLOW_DIR.resolve()),
         "--output_json", str(results_path.resolve()),
@@ -598,15 +615,21 @@ def run_shortsflow(video_path: Path) -> dict:
         "--edit_strength", "hyped",
         "--clean_audio",
         "--clip_report", "both",
-        "--quality", "high",
-        "--hq",
+        "--quality", quality,
+        "--preset", preset,
         "--llm_provider", "ollama",
         "--llm_model", model,
-        "--max_workers", "2",
+        "--max_workers", str(max_workers),
     ]
+    if high_quality:
+        command.append("--hq")
 
-    print("Running ShortsFlow: 10 candidates, AI moment selection, 9:16 speaker-aware framing,")
-    print("animated Hormozi captions, cold-open hooks, tightened pacing and high-quality rendering.")
+    print(
+        f"Running ShortsFlow: {candidate_count} candidates, {max_workers} render workers, "
+        f"quality={quality}, preset={preset}, HQ enhancements={'on' if high_quality else 'off'}."
+    )
+    print("AI moment selection, 9:16 speaker-aware framing, animated Hormozi captions,")
+    print("cold-open hooks, tightened pacing and audio cleanup.")
     print(f"Highlight model: local Ollama {model}.")
     returncode, diagnostic = run_streaming_command(
         command,
@@ -708,20 +731,34 @@ def eligible_clips(manifest: dict) -> list[tuple[dict, Path]]:
             has_audio = any(stream.get("codec_type") == "audio" for stream in streams)
             width = int(video_stream.get("width") or 0)
             height = int(video_stream.get("height") or 0)
+            aspect_ratio = width / height if height else 0
         except (ValueError, TypeError, KeyError, StopIteration, json.JSONDecodeError):
             continue
+
+        # Shorts must be genuinely vertical, not merely a landscape file that
+        # happens to be a few pixels taller. Keep a tolerance for common 4:5
+        # and 9:16 exports while rejecting square/landscape or tiny renders.
+        valid_vertical = 0.45 <= aspect_ratio <= 0.70
+        valid_resolution = width >= 360 and height >= 720
         if (
             path.stat().st_size < 100_000
             or not (10 <= duration <= 180)
             or not has_audio
-            or width <= 0
-            or height <= width
+            or not valid_vertical
+            or not valid_resolution
         ):
-            print(f"Skipping clip that failed MP4, audio, portrait or duration checks: {path.name}")
+            print(
+                f"Skipping clip that failed MP4, audio, vertical aspect ratio, "
+                f"minimum resolution or duration checks: {path.name} "
+                f"({width}x{height}, {duration:.1f}s)."
+            )
             continue
 
         clip = dict(clip)
         clip["_duration_seconds"] = duration
+        clip["_width"] = width
+        clip["_height"] = height
+        clip["_aspect_ratio"] = round(aspect_ratio, 4)
         result.append((clip, path))
 
     result.sort(

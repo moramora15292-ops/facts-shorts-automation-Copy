@@ -2,7 +2,7 @@ name: Validate Podcast Automation
 
 on:
   push:
-    branches: [main]
+    branches: [main, "performance/**"]
     paths:
       - "process_podcast.py"
       - ".github/workflows/podcast-shorts.yml"
@@ -73,6 +73,48 @@ jobs:
           assert "--process-only" in local_workflow["jobs"]["clip-and-publish-local"]["steps"][-2]["run"]
 
           steps = workflow["jobs"]["clip-and-publish"]["steps"]
+
+          # Exercise every selectable performance profile before it reaches a live job.
+          profile_step = next(step for step in steps if step.get("id") == "profile")
+          def run_profile(name, expected):
+              with tempfile.NamedTemporaryFile(mode="r+", encoding="utf-8") as output:
+                  env = os.environ.copy()
+                  env["PERFORMANCE_PROFILE"] = name
+                  env["GITHUB_OUTPUT"] = output.name
+                  result = subprocess.run(
+                      ["bash", "-e", "-c", profile_step["run"]],
+                      env=env, text=True, capture_output=True, timeout=15
+                  )
+                  assert result.returncode == 0, result.stderr or result.stdout
+                  output.seek(0)
+                  actual = dict(
+                      line.split("=", 1) for line in output.read().splitlines() if "=" in line
+                  )
+                  assert actual == expected, f"{name} profile mismatch: {actual!r}"
+
+          run_profile("fast", {
+              "model": "qwen3:1.7b", "candidates": "8", "quality": "medium",
+              "preset": "veryfast", "workers": "3", "hq": "false"
+          })
+          run_profile("balanced", {
+              "model": "qwen3:4b", "candidates": "10", "quality": "medium",
+              "preset": "fast", "workers": "3", "hq": "false"
+          })
+          run_profile("quality", {
+              "model": "qwen3:8b", "candidates": "10", "quality": "high",
+              "preset": "slow", "workers": "2", "hq": "true"
+          })
+
+          assert "SHORTSFLOW_CLIP_COUNT" in script
+          assert "SHORTSFLOW_QUALITY" in script
+          assert "SHORTSFLOW_PRESET" in script
+          assert 'command.append("--hq")' in script
+          assert "ollama pull \"$LOCAL_LLM_MODEL\"" in Path(".github/workflows/podcast-shorts.yml").read_text(encoding="utf-8")
+          # Every publishable Short must pass strict vertical framing and resolution checks.
+          assert "valid_vertical = 0.45 <= aspect_ratio <= 0.70" in script
+          assert "valid_resolution = width >= 360 and height >= 720" in script
+          assert 'clip["_aspect_ratio"]' in script
+
           resolver = next(step for step in steps if step.get("id") == "source")
           resolver_script = resolver["run"]
 
