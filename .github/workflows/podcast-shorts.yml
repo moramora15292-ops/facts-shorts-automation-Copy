@@ -273,9 +273,12 @@ jobs:
           set -euo pipefail
           curl -fsSL https://ollama.com/install.sh | sh
 
-          if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
-            nohup ollama serve >/tmp/ollama.log 2>&1 &
-          fi
+          # Run the service as the GitHub runner user so the restored model cache
+          # and the Ollama server use exactly the same directory.
+          sudo systemctl stop ollama.service 2>/dev/null || true
+          mkdir -p "$HOME/.ollama/models"
+          export OLLAMA_MODELS="$HOME/.ollama/models"
+          nohup ollama serve >/tmp/ollama.log 2>&1 &
 
           ready=false
           for attempt in $(seq 1 60); do
