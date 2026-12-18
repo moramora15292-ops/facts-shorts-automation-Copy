@@ -80,7 +80,7 @@ def upload_clip(youtube, clip, index, source_url):
 
     title = (clip.get("video_title_for_youtube_short") or clip.get("youtube_title")
              or clip.get("title") or f"Podcast Highlight #{index}").strip()
-    title = re.sub(r"\\s+", " ", title)
+    title = re.sub(r"\s+", " ", title)
     if "#shorts" not in title.lower():
         title = (title[:88].rstrip() + " #Shorts")[:100]
     description = (
