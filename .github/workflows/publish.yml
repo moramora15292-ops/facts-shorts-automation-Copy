@@ -55,7 +55,7 @@ jobs:
           python src/create_video.py
           
       
-      
+
       - name: Publish to YouTube
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
@@ -67,6 +67,8 @@ jobs:
             exit 0
           fi
           python src/publish_youtube.py
+
+
 
 
       - name: Update dashboard status
