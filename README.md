@@ -28,9 +28,11 @@ TikTok direct publishing is not guaranteed until your developer app and `video.p
 5. Run the legacy facts workflow manually for a facts-video test, or run the podcast workflow described below.
 6. Configure TikTok only after completing TikTok developer registration, OAuth consent, `video.publish` approval, creator-info/consent UX, and app audit. Set repository variable `ENABLE_TIKTOK=true` only then.
 
-## Free local podcast clipping
+## Free AI podcast clipping
 
-The `Podcast to 5 YouTube Shorts` workflow uses [HotClip](https://github.com/xixihhhh/hotclip) pinned to a fixed release commit, local Ollama AI, local speech recognition, FFmpeg, and the existing YouTube OAuth secrets. It does not require OpenShorts, a clipping-service account, an AI API key, or monthly credits. Read `PODCAST_CLIPPER.md` for exact setup, limitations, and the required rights confirmation.
+The `Free AI Podcast Clipper — 5 YouTube Shorts` workflow now defaults to [ShortsFlow](https://github.com/ghost1412/shortsflow) (MIT) with local Whisper, speaker-aware 9:16 framing, animated captions, hook overlays, and local Ollama Qwen3 8B. The original [HotClip](https://github.com/xixihhhh/hotclip) engine remains selectable as a fallback. It checks/downloads the source before fetching large AI models, publishes five quality-checked Shorts through the existing YouTube OAuth secrets, and saves available outputs as a seven-day Actions artifact.
+
+**YouTube download limitation:** no tool can guarantee that every YouTube page can be downloaded. YouTube may block GitHub cloud runners with bot verification; updating yt-dlp cannot remove a server-side block. Use a direct HTTPS video-file URL supplied by the rights-holder when the public page is unavailable to the runner. Read `PODCAST_CLIPPER.md` for run instructions and limitations.
 
 ## YouTube OAuth
 Create an OAuth client in Google Cloud, enable YouTube Data API v3, authorize your own channel, and obtain a refresh token with the YouTube upload scope `https://www.googleapis.com/auth/youtube.upload`. Store the refresh token as a GitHub secret. Never paste it into chat or commit it.
