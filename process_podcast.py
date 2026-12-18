@@ -342,7 +342,7 @@ def download_direct_video(source_url: str, max_bytes: int | None = None) -> Path
                 suffix = extensions.get(content_type, "")
             if suffix not in {".mp4", ".mov", ".webm", ".m4v", ".mkv"}:
                 disposition = response.headers.get("Content-Disposition", "")
-                filename_match = re.search(r'filename\*?=(?:UTF-8\\'\\')?["\\']?([^;"\\']+)', disposition, re.IGNORECASE)
+                filename_match = re.search("filename[^=]*=(?:UTF-8'')?[\"]?([^;\"]+)", disposition, re.IGNORECASE)
                 if filename_match:
                     suffix = Path(unquote(filename_match.group(1))).suffix.lower()
             if not suffix or (not content_type.startswith("video/") and content_type != "application/octet-stream"):
