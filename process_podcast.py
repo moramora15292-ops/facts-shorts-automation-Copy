@@ -7,12 +7,15 @@ The clipper and highlight-selection model run on this GitHub Actions runner.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
+from collections import deque
 
 import requests
 from pathlib import Path
@@ -26,6 +29,7 @@ ROOT = Path(__file__).resolve().parent
 HOTCLIP_DIR = ROOT / "tools" / "hotclip"
 SOURCE_DIR = ROOT / "output" / "podcast-source"
 CLIPS_DIR = ROOT / "output" / "podcast-hotclip"
+SHORTSFLOW_DIR = CLIPS_DIR / "shortsflow-session"
 CLIP_STDOUT = ROOT / "output" / "hotclip-cli.json"
 CLIP_STDERR = ROOT / "output" / "hotclip-cli.log"
 YOUTUBE_SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
@@ -37,7 +41,7 @@ def fail(message: str, exit_code: int = 1) -> None:
     raise SystemExit(exit_code)
 
 
-def require_environment() -> str:
+def require_environment(require_processing: bool = True) -> str:
     source_url = os.environ.get("PODCAST_URL", "").strip()
     rights_confirmed = os.environ.get("CONFIRM_RIGHTS", "").strip().lower() == "true"
 
@@ -60,6 +64,11 @@ def require_environment() -> str:
             "authorized to download, edit, and republish."
         )
 
+    # Download is deliberately a separate, early stage so a blocked source fails
+    # before the workflow spends time installing multi-gigabyte AI models.
+    if not require_processing:
+        return source_url
+
     missing = [
         key
         for key in (
@@ -72,12 +81,18 @@ def require_environment() -> str:
     if missing:
         fail("Missing existing YouTube Actions secrets: " + ", ".join(missing))
 
-    for key in ("HOTCLIP_LLM_BASE_URL", "HOTCLIP_LLM_MODEL"):
-        if not os.environ.get(key):
-            fail(f"Local AI setting {key} is missing. Check the podcast workflow.")
+    engine = os.environ.get("CLIP_ENGINE", "shortsflow").strip().lower()
+    if engine not in {"shortsflow", "hotclip"}:
+        fail("CLIP_ENGINE must be either 'shortsflow' or 'hotclip'.")
 
-    if not HOTCLIP_DIR.is_dir():
-        fail("HotClip source checkout is missing. Check the pinned HotClip checkout step.")
+    if engine == "hotclip":
+        for key in ("HOTCLIP_LLM_BASE_URL", "HOTCLIP_LLM_MODEL"):
+            if not os.environ.get(key):
+                fail(f"Local AI setting {key} is missing. Check the podcast workflow.")
+        if not HOTCLIP_DIR.is_dir():
+            fail("HotClip source checkout is missing. Check the conditional HotClip checkout step.")
+    elif shutil.which("shortsflow") is None:
+        fail("ShortsFlow is not installed. Check the ShortsFlow installation step.")
 
     return source_url
 
@@ -90,6 +105,97 @@ def prepare_source_dir() -> None:
         elif item.is_dir():
             shutil.rmtree(item)
 
+
+
+
+def run_streaming_command(
+    command: list[str],
+    *,
+    cwd: Path,
+    timeout_seconds: int,
+    env: dict | None = None,
+    stdout_path: Path | None = None,
+    stderr_path: Path | None = None,
+) -> tuple[int | None, str]:
+    """Run a child process with live log output, a bounded runtime and a short error tail.
+
+    When stdout_path is supplied, stdout is saved (HotClip emits JSON there) and
+    stderr is streamed to the Actions log. Otherwise stdout and stderr are merged
+    and streamed live (yt-dlp progress and diagnostics).
+    A None return code means the timeout was reached.
+    """
+    tail = deque(maxlen=240)
+    stdout_handle = None
+    stderr_handle = None
+
+    if stdout_path:
+        stdout_path.parent.mkdir(parents=True, exist_ok=True)
+        stdout_handle = stdout_path.open("w", encoding="utf-8")
+        process = subprocess.Popen(
+            command,
+            cwd=cwd,
+            env=env,
+            stdout=stdout_handle,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        stream = process.stderr
+    else:
+        process = subprocess.Popen(
+            command,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        stream = process.stdout
+
+    if stderr_path:
+        stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        stderr_handle = stderr_path.open("w", encoding="utf-8")
+
+    def drain():
+        if stream is None:
+            return
+        for line in stream:
+            tail.append(line)
+            if stderr_handle:
+                stderr_handle.write(line)
+                stderr_handle.flush()
+            print(line, end="", flush=True)
+
+    reader = threading.Thread(target=drain, daemon=True)
+    reader.start()
+    timed_out = False
+    try:
+        process.wait(timeout=timeout_seconds)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        print(
+            f"::warning::Process exceeded its {timeout_seconds // 60}-minute timeout; stopping it.",
+            flush=True,
+        )
+        process.terminate()
+        try:
+            process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+    reader.join(timeout=30)
+    if stdout_handle:
+        stdout_handle.close()
+    if stderr_handle:
+        stderr_handle.close()
+
+    return (None if timed_out else int(process.returncode or 0)), "".join(tail)
 
 def download_direct_video(source_url: str) -> Path:
     """Fetch a rights-holder-provided HTTPS video file without account cookies."""
@@ -170,8 +276,9 @@ def run_download(source_url: str) -> Path:
         "-m",
         "yt_dlp",
         "--no-playlist",
-        "--no-progress",
-        "--retries", "8",
+        "--progress",
+        "--newline",
+        "--retries", "3",
         "--fragment-retries", "8",
         "--extractor-retries", "3",
         "--js-runtimes", "deno",
@@ -186,18 +293,18 @@ def run_download(source_url: str) -> Path:
 
     print("Downloading the supplied video page with yt-dlp's standard public extractor.")
     print("This supports sites with yt-dlp extractors; no cookies, proxy, account session, or restriction bypass is configured.")
-    completed = subprocess.run(
+    returncode, diagnostic = run_streaming_command(
         command,
         cwd=ROOT,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
+        timeout_seconds=60 * 60,
     )
-    if completed.stderr:
-        print(completed.stderr[-12000:], flush=True)
-    if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout or "yt-dlp returned an unknown error")[-6000:]
+    if returncode is None:
+        fail(
+            "The source download exceeded 60 minutes and was stopped. "
+            "Use a shorter/lower-bitrate authorized source or a direct HTTPS video file."
+        )
+    if returncode != 0:
+        detail = (diagnostic or "yt-dlp returned an unknown error")[-6000:]
         if "Sign in to confirm you’re not a bot" in detail or "Sign in to confirm you're not a bot" in detail:
             fail(
                 "YouTube blocked this GitHub cloud runner with bot verification. "
@@ -214,17 +321,10 @@ def run_download(source_url: str) -> Path:
             "No access-control bypass was attempted.\n" + detail
         )
 
-    candidates: list[Path] = []
-    for line in completed.stdout.splitlines():
-        candidate = Path(line.strip())
-        if candidate.is_file() and candidate.parent.resolve() == SOURCE_DIR.resolve():
-            candidates.append(candidate)
-
-    if not candidates:
-        candidates = [
-            p for p in SOURCE_DIR.glob("podcast.*")
-            if p.is_file() and not p.name.endswith(".info.json")
-        ]
+    candidates = [
+        p for p in SOURCE_DIR.glob("podcast.*")
+        if p.is_file() and not p.name.endswith(".info.json")
+    ]
     if len(candidates) != 1:
         fail(
             "Could not identify exactly one downloaded podcast video. "
@@ -265,23 +365,22 @@ def run_hotclip(video_path: Path) -> dict:
     print("Running HotClip locally: up to 10 candidates, podcast-length clips, 9:16 and animated captions.")
     print("Highlight model: " + os.environ["HOTCLIP_LLM_MODEL"] + " via local Ollama.")
 
-    with CLIP_STDOUT.open("w", encoding="utf-8") as out_file, CLIP_STDERR.open("w", encoding="utf-8") as err_file:
-        completed = subprocess.run(
-            command,
-            cwd=HOTCLIP_DIR,
-            env=os.environ.copy(),
-            stdout=out_file,
-            stderr=err_file,
-            check=False,
-        )
+    returncode, diagnostic = run_streaming_command(
+        command,
+        cwd=HOTCLIP_DIR,
+        env=os.environ.copy(),
+        timeout_seconds=4 * 60 * 60,
+        stdout_path=CLIP_STDOUT,
+        stderr_path=CLIP_STDERR,
+    )
 
     log_text = CLIP_STDERR.read_text(encoding="utf-8", errors="replace") if CLIP_STDERR.exists() else ""
-    if log_text:
-        print(log_text[-18000:], flush=True)
-    if completed.returncode != 0:
+    if returncode is None:
+        fail("HotClip exceeded its four-hour processing timeout and was stopped.")
+    if returncode != 0:
         fail(
-            "HotClip failed while downloading models, transcribing, selecting highlights, "
-            "or rendering. See the HotClip log above."
+            "HotClip failed while transcribing, selecting highlights or rendering. "
+            "See the live HotClip output above.\n" + (diagnostic or log_text)[-6000:]
         )
 
     try:
@@ -308,13 +407,92 @@ def run_hotclip(video_path: Path) -> dict:
     return manifest
 
 
+
+
+def run_shortsflow(video_path: Path) -> dict:
+    """Use ShortsFlow for face-aware reframing, transcript clipping and styled captions."""
+    if SHORTSFLOW_DIR.exists():
+        shutil.rmtree(SHORTSFLOW_DIR)
+    SHORTSFLOW_DIR.mkdir(parents=True, exist_ok=True)
+    results_path = SHORTSFLOW_DIR / "results.json"
+
+    model = os.environ.get("LLM_MODEL", "qwen3:8b")
+    command = [
+        "shortsflow", "clip", str(video_path.resolve()),
+        "--count", "10",
+        "--captions",
+        "--session_dir", str(SHORTSFLOW_DIR.resolve()),
+        "--output_json", str(results_path.resolve()),
+        "--target_duration", "45",
+        "--min_duration", "30",
+        "--layout", "auto",
+        "--cold_open",
+        "--hook_overlay",
+        "--clip_report", "both",
+        "--quality", "high",
+        "--hq",
+        "--llm_provider", "ollama",
+        "--llm_model", model,
+        "--max_workers", "2",
+    ]
+
+    print("Running ShortsFlow: 10 candidates, AI moment selection, 9:16 speaker-aware framing,")
+    print("animated Hormozi captions, cold-open hooks, tightened pacing and high-quality rendering.")
+    print(f"Highlight model: local Ollama {model}.")
+    returncode, diagnostic = run_streaming_command(
+        command,
+        cwd=ROOT,
+        env=os.environ.copy(),
+        timeout_seconds=4 * 60 * 60,
+    )
+    if returncode is None:
+        fail("ShortsFlow exceeded its four-hour processing timeout and was stopped.")
+    if returncode != 0:
+        fail(
+            "ShortsFlow failed during transcription, highlight selection, reframing or rendering. "
+            "The live ShortsFlow output above contains the actual error.\n" + diagnostic[-6000:]
+        )
+    if not results_path.is_file():
+        fail(f"ShortsFlow finished without its structured results file: {results_path}")
+
+    try:
+        payload = json.loads(results_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        fail(f"ShortsFlow results.json is missing or invalid: {exc}")
+
+    normalized = []
+    for item in payload.get("clips", []):
+        if not isinstance(item, dict):
+            continue
+        raw_path = str(item.get("video_path") or "").strip()
+        if not raw_path:
+            continue
+        raw = Path(raw_path)
+        candidates = (
+            (raw,) if raw.is_absolute() else
+            (raw, SHORTSFLOW_DIR / raw, SHORTSFLOW_DIR / raw.name, ROOT / raw)
+        )
+        actual = next((candidate.resolve() for candidate in candidates if candidate.is_file()), raw)
+        normalized.append({
+            "file": str(actual),
+            "title": item.get("title") or f"Podcast highlight {item.get('clip_index', len(normalized) + 1)}",
+            "hook": item.get("hook") or "",
+            "score": item.get("viral_score", 0),
+            "fallback": bool(item.get("fallback", False)),
+            "notes": item.get("notes") or [],
+            "reason": item.get("reason") or "",
+        })
+
+    print(f"ShortsFlow wrote {len(normalized)} candidate clips.")
+    return {"outDir": str(SHORTSFLOW_DIR.resolve()), "clips": normalized}
+
 def eligible_clips(manifest: dict) -> list[tuple[dict, Path]]:
     result: list[tuple[dict, Path]] = []
     out_dir = Path(manifest["outDir"])
     for clip in manifest.get("clips", []):
         if not isinstance(clip, dict):
             continue
-        if clip.get("recommended") is False:
+        if clip.get("recommended") is False or clip.get("fallback") is True:
             continue
 
         qa = clip.get("qa") or {}
@@ -325,29 +503,52 @@ def eligible_clips(manifest: dict) -> list[tuple[dict, Path]]:
         filename = clip.get("file")
         if not isinstance(filename, str) or not filename.strip():
             continue
-        path = out_dir / Path(filename).name
-        if not path.is_file() or path.suffix.lower() != ".mp4":
+        raw_path = Path(filename)
+        path_candidates = (
+            (raw_path,) if raw_path.is_absolute() else
+            (raw_path, out_dir / raw_path, out_dir / raw_path.name, ROOT / raw_path)
+        )
+        path = next((candidate for candidate in path_candidates if candidate.is_file()), None)
+        if path is None or path.suffix.lower() != ".mp4":
             continue
 
-        probe = subprocess.run(
-            [
-                "ffprobe", "-v", "error",
-                "-show_entries", "format=duration",
-                "-of", "default=noprint_wrappers=1:nokey=1",
-                str(path),
-            ],
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=False,
-        )
+        try:
+            probe = subprocess.run(
+                [
+                    "ffprobe", "-v", "error",
+                    "-show_entries", "format=duration:stream=codec_type,width,height",
+                    "-of", "json",
+                    str(path),
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+                timeout=30,
+            )
+        except subprocess.TimeoutExpired:
+            print(f"::warning::ffprobe timed out for {path.name}; skipping this clip.")
+            continue
         if probe.returncode != 0:
             continue
         try:
-            duration = float(probe.stdout.strip())
-        except ValueError:
+            probe_data = json.loads(probe.stdout)
+            duration = float(probe_data.get("format", {}).get("duration"))
+            streams = probe_data.get("streams", [])
+            video_stream = next(stream for stream in streams if stream.get("codec_type") == "video")
+            has_audio = any(stream.get("codec_type") == "audio" for stream in streams)
+            width = int(video_stream.get("width") or 0)
+            height = int(video_stream.get("height") or 0)
+        except (ValueError, TypeError, KeyError, StopIteration, json.JSONDecodeError):
             continue
-        if path.stat().st_size < 100_000 or not (10 <= duration <= 180):
+        if (
+            path.stat().st_size < 100_000
+            or not (10 <= duration <= 180)
+            or not has_audio
+            or width <= 0
+            or height <= width
+        ):
+            print(f"Skipping clip that failed MP4, audio, portrait or duration checks: {path.name}")
             continue
 
         clip = dict(clip)
@@ -355,7 +556,7 @@ def eligible_clips(manifest: dict) -> list[tuple[dict, Path]]:
         result.append((clip, path))
 
     result.sort(
-        key=lambda pair: float(pair[0].get("score") or 0),
+        key=lambda pair: float(pair[0].get("score") or pair[0].get("viral_score") or 0),
         reverse=True,
     )
     return result
@@ -463,9 +664,32 @@ def publish_five(clips: list[tuple[dict, Path]], source_url: str) -> list[dict]:
 
 
 def main() -> None:
-    source_url = require_environment()
-    video_path = run_download(source_url)
-    manifest = run_hotclip(video_path)
+    parser = argparse.ArgumentParser(description="Download and turn an authorized podcast into five YouTube Shorts.")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--download-only", action="store_true", help="download and validate the source before installing/running the AI clipper")
+    group.add_argument("--process-only", action="store_true", help="process the already-downloaded source at PODCAST_SOURCE_PATH")
+    args = parser.parse_args()
+
+    source_url = require_environment(require_processing=not args.download_only)
+    if args.download_only:
+        video_path = run_download(source_url)
+        output_path = os.environ.get("GITHUB_OUTPUT")
+        if output_path:
+            with open(output_path, "a", encoding="utf-8") as output:
+                output.write(f"source_path={video_path.resolve()}\\n")
+        print(f"Validated source ready for the clipping stage: {video_path.resolve()}")
+        return
+
+    if args.process_only:
+        raw_source = os.environ.get("PODCAST_SOURCE_PATH", "").strip()
+        video_path = Path(raw_source).expanduser() if raw_source else Path()
+        if not raw_source or not video_path.is_file():
+            fail("PODCAST_SOURCE_PATH is missing or does not point to the downloaded source file.")
+    else:
+        video_path = run_download(source_url)
+
+    engine = os.environ.get("CLIP_ENGINE", "shortsflow").strip().lower()
+    manifest = run_shortsflow(video_path) if engine == "shortsflow" else run_hotclip(video_path)
     usable = eligible_clips(manifest)
 
     print(f"HotClip produced {len(usable)} usable clips after quality checks.")
