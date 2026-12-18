@@ -32,7 +32,7 @@ Do not create an OPENSHORTS_API_KEY. This workflow no longer uses it.
 
 It asks HotClip for up to ten candidates, then picks the five highest-scoring clips that pass the available quality checks. It stops before publishing if fewer than five usable clips are available. Uploads are public, using the existing YouTube OAuth connection.
 
-After the run, the Actions page contains a downloadable podcast-shorts artifact (kept for three days), plus a step summary with the five YouTube Shorts links.
+After the run, open the workflow run's Summary to see the five YouTube Shorts links. The video files are processed on the temporary runner and are not stored as GitHub artifacts, so there is no ongoing artifact-storage usage.
 
 ## What "free" means here
 
