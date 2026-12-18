@@ -1,11 +1,6 @@
-name: Facts Shorts Automation
+name: Legacy Facts Shorts (manual only)
 
 on:
-  schedule:
-    # 3 runs per day: 08:00, 13:00 and 18:00 UTC
-    - cron: '0 8 * * *'
-    - cron: '0 13 * * *'
-    - cron: '0 18 * * *'
   workflow_dispatch:
 
 permissions:
