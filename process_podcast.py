@@ -160,6 +160,7 @@ def run_hotclip(video_path: Path) -> dict:
 
     command = [
         "pnpm",
+        "-s",
         "cli",
         "clip",
         str(video_path.resolve()),
@@ -192,7 +193,12 @@ def run_hotclip(video_path: Path) -> dict:
         )
 
     try:
-        cli_result = json.loads(CLIP_STDOUT.read_text(encoding="utf-8"))
+        raw_output = CLIP_STDOUT.read_text(encoding="utf-8")
+        decoder = json.JSONDecoder()
+        json_start = raw_output.find("{")
+        if json_start < 0:
+            raise json.JSONDecodeError("No JSON object found in HotClip output", raw_output, 0)
+        cli_result, _ = decoder.raw_decode(raw_output[json_start:])
     except (OSError, json.JSONDecodeError) as exc:
         fail(f"HotClip did not return valid JSON output: {exc}")
 
