@@ -1,52 +1,72 @@
-# Free Local Podcast Clipper
+# Free AI Podcast-to-5-Shorts Automation
 
-This workflow turns an authorized podcast/video from a yt-dlp-supported public website, or a direct video file, into five vertical Shorts and uploads them to the connected YouTube channel.
+This workflow turns an authorized source video into five captioned vertical Shorts and uploads them to your YouTube channel.
 
-## No clipper subscription or API key
+## Clipping engines
 
-- HotClip is checked out at the fixed upstream commit 91978a407518a3c4c53e159cac895cdafd4d95a7 (release v0.38.0).
-- HotClip runs locally on the GitHub-hosted runner. It transcribes with a local speech model, selects moments with a local Ollama Qwen3 8B model, reframes to 9:16, adds animated captions, and exports MP4 files.
-- There is no OpenShorts API key, hosted clipper, paid LLM endpoint, monthly clipping quota, or watermark in this workflow.
-- The source video is downloaded to the temporary runner and processed there. It is not uploaded to a clipping SaaS.
+The workflow offers two engines in the **Run workflow** form:
 
-HotClip is AGPL-3.0-only. The workflow uses the upstream project without copying its source into this repository; see HotClip's license: https://github.com/xixihhhh/hotclip/blob/main/LICENSE
+- **ShortsFlow (default, v0.10.1):** MIT-licensed, local Whisper transcription, meaning-based highlight picking, speaker-aware portrait reframing, animated Hormozi captions, cold-open hooks, hook overlays, tighter pacing, clip reports and high-quality rendering. The workflow uses your local Ollama Qwen3 8B model for AI text and moment selection. It does not require an AI API key or a paid clipper subscription.
+- **HotClip (original fallback):** the existing HotClip pipeline pinned to commit `91978a407518a3c4c53e159cac895cdafd4d95a7`. It remains available from the engine selector.
 
-## One-time requirements
+Both engines run in the GitHub Actions job. They use CPU-based speech processing on the standard hosted runner; long podcasts can take a substantial amount of time.
+
+## Existing YouTube upload secrets
 
 Keep these existing GitHub Actions secrets:
 
-- YOUTUBE_CLIENT_ID
-- YOUTUBE_CLIENT_SECRET
-- YOUTUBE_REFRESH_TOKEN
+- `YOUTUBE_CLIENT_ID`
+- `YOUTUBE_CLIENT_SECRET`
+- `YOUTUBE_REFRESH_TOKEN`
 
-Do not create an OPENSHORTS_API_KEY. This workflow no longer uses it.
+They are used only for uploading finished Shorts. Never paste tokens into chat or commit them.
 
 ## Run it
 
-1. Open this repository's Actions tab.
-2. Choose Free Local Podcast Clipper — 5 YouTube Shorts.
-3. Click Run workflow.
-4. Paste a public video-page URL from a website supported by yt-dlp, or a direct HTTPS URL to a video file supplied by the rights-holder (MP4, MOV, WebM, M4V or MKV).
-5. Tick the rights confirmation only when you own the content or have explicit permission to download, edit and republish it.
-6. Run the workflow.
+1. Open this repository's **Actions** tab.
+2. Select **Free AI Podcast Clipper — 5 YouTube Shorts**.
+3. Click **Run workflow**.
+4. Paste a public video-page URL supported by yt-dlp, or a direct HTTPS URL to an actual video file supplied by the rights-holder (MP4, MOV, WebM, M4V or MKV).
+5. Leave **ShortsFlow** selected for the new editing pipeline, or select **HotClip** to use the original pipeline.
+6. Tick the rights confirmation only when you own the video or have permission to download, edit and republish it.
+7. Start the workflow.
 
-It asks HotClip for up to ten candidates, then picks the five highest-scoring clips that pass the available quality checks. It stops before publishing if fewer than five usable clips are available. Uploads are public, using the existing YouTube OAuth connection.
+The first processing stage downloads and checks the input before installing the large AI models. That means an unavailable or blocked source stops early instead of making the runner download Ollama and the speech models first.
 
-After the run, open the workflow run's Summary to see the five YouTube Shorts links. The video files are processed on the temporary runner and are not stored as GitHub artifacts, so there is no ongoing artifact-storage usage.
+## Download and source limitations (important)
 
-## What "free" means here
+The workflow uses yt-dlp's standard public extractors for supported websites. It does not use browser cookies, account sessions, proxy rotation, DRM circumvention or access-control bypasses.
 
-This repository is public, so standard ubuntu-latest GitHub-hosted runners are currently free and unlimited for public-repository jobs. The standard runner has finite resources (currently 4 CPU cores, 16 GB RAM and 14 GB SSD). GitHub also imposes a six-hour maximum per job. Very long or high-bitrate sources may exceed the 4 GB source-file safety limit, run out of disk, or exceed the six-hour job limit; the workflow fails rather than switching to a paid service. Keep the repository public and use only standard runners to preserve the no-runner-charge setup.
+YouTube sometimes blocks cloud-hosted GitHub runners with bot verification, including for videos that can be watched in a normal browser. Updating yt-dlp can fix some extractor bugs, but it cannot guarantee that YouTube will serve a file to a particular cloud runner. No legitimate downloader can promise to download every YouTube video: private, deleted, age-gated, members-only, region-restricted, DRM-protected, login-required or bot-blocked sources may not be downloadable by this workflow.
 
-YouTube upload still uses Google's Data API and your existing OAuth project. Google's API quota and platform rules still apply. This workflow does not buy quota or use a third-party publishing service.
+When YouTube blocks a page, use an actual direct HTTPS video-file URL provided by the rights-holder, or obtain the source file through the creator's authorized download/export route. A YouTube watch-page URL is not a direct video file. The direct-file downloader validates HTTPS, follows only HTTPS redirects, recognizes common video formats, streams the download, and enforces a 4 GB limit.
 
-## Source-video rights and download restrictions
+Only process content you own, have permission to use, or are otherwise legally entitled to download and republish. Public visibility alone does not grant reuse rights.
 
-Public availability does not grant reuse rights. Use only your own content, Creative Commons content whose terms permit the intended use, or videos for which you have written permission / a valid creator clipping-program authorization. Follow YouTube's Terms and any applicable license. Video-page URLs use yt-dlp's ordinary public extractors for websites it supports, without cookies, proxies, account sessions or access-control bypasses. Support varies by website and can change. If a site blocks automated access, requires login, uses DRM, or is unsupported, the workflow stops with an error; no downloader can guarantee access to every video. YouTube may block GitHub-hosted runners with bot verification even when a video is publicly viewable in a browser. For those cases, use a direct HTTPS video-file URL supplied by the rights-holder (MP4, MOV, WebM, M4V or MKV); the workflow streams that file to the runner and enforces the same 4 GB cap. A normal watch-page URL is not a direct video file. This workflow does not attempt to bypass login or access restrictions.
+## AI and editing pipeline
 
-## Output and quality rules
+For the default ShortsFlow engine, the workflow:
 
-- Up to ten 40–90 second candidates are requested from HotClip.
-- The workflow publishes exactly five only when at least five rendered MP4 clips are available and pass the basic output/quality checks.
-- If fewer than five pass, it uploads none.
-- Clips are uploaded as public Shorts. Re-running the workflow can publish another set, so avoid rerunning a successful podcast unless you intend to post it again.
+- Transcribes locally with Whisper.
+- Uses local Ollama Qwen3 8B to help select and describe moments.
+- Requests ten candidates and selects the five highest-scoring valid outputs.
+- Targets approximately 30–45 seconds per clip.
+- Uses automatic speaker-aware portrait framing, 9:16 output, tighter pacing, animated Hormozi captions, a cold open and a hook overlay.
+- Renders at the high-quality preset and checks that each candidate is a valid MP4 with audio, portrait dimensions and a reasonable duration.
+- Uploads only five clips that pass the checks. If fewer than five pass, it uploads none.
+
+AI highlight selection and automatic reframing are not perfect. Review the clips before using them in a commercial campaign; automated quality checks cannot judge every context, claim or editing preference.
+
+## Outputs
+
+After the run, open the workflow run's **Summary** for the five YouTube Shorts links. The workflow also uploads a GitHub Actions artifact named `podcast-shorts-N` containing available rendered MP4 clips and processing reports. Artifacts are retained for seven days. The original source video is not included in the artifact.
+
+Uploads are public. Re-running the workflow can publish another set of Shorts, so avoid rerunning a successful source unless you intend to post a duplicate set.
+
+## Free-use and service limits
+
+- ShortsFlow and HotClip are open-source software; the workflow does not call OpusClip, Vizard or another paid clipper API.
+- The standard GitHub-hosted runner has finite CPU, memory, disk and job-duration limits. The workflow has a six-hour job ceiling and may fail on very long or high-bitrate sources.
+- Ollama and Whisper model downloads consume time and runner bandwidth. The workflow checks the input first to avoid those downloads when the source is already blocked.
+- YouTube's Data API quota, upload restrictions, OAuth status and platform policies still apply.
+- "Free" does not mean unlimited cloud compute or guaranteed access to every source website.
