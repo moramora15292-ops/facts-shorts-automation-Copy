@@ -159,10 +159,12 @@ def main():
         fail("OpenShorts did not finish within three hours. Check the job in OpenShorts before retrying to avoid duplicate processing.")
 
     clips = (job_data.get("result") or {}).get("clips") or []
-    if not clips:
-        fail("OpenShorts completed but returned no clips.")
+    if len(clips) < 5:
+        fail(f"OpenShorts returned only {len(clips)} clips; five are required. No clips were published. Try a longer podcast or another source.")
     clips = clips[:5]
-    print(f"OpenShorts returned {len(clips)} clip(s). Five is the target, not a guarantee; only returned clips will be published.")
+    if any(not (clip.get("download_url") or clip.get("video_url")) for clip in clips):
+        fail("One or more of the first five clips has no download URL. No clips were published.")
+    print("OpenShorts returned at least five clips; publishing exactly five.")
 
     youtube = youtube_client()
     for index, clip in enumerate(clips, start=1):
