@@ -110,6 +110,10 @@ jobs:
           assert "SHORTSFLOW_PRESET" in script
           assert 'command.append("--hq")' in script
           assert "ollama pull \"$LOCAL_LLM_MODEL\"" in Path(".github/workflows/podcast-shorts.yml").read_text(encoding="utf-8")
+          # Every publishable Short must pass strict vertical framing and resolution checks.
+          assert "valid_vertical = 0.45 <= aspect_ratio <= 0.70" in script
+          assert "valid_resolution = width >= 360 and height >= 720" in script
+          assert 'clip["_aspect_ratio"]' in script
 
           resolver = next(step for step in steps if step.get("id") == "source")
           resolver_script = resolver["run"]
