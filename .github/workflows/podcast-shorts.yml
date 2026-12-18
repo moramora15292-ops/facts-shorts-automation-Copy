@@ -121,7 +121,7 @@ jobs:
               repository = os.environ["REPOSITORY"]
               if not tag or not filename:
                   raise SystemExit("Computer file mode requires both the published Release tag and exact uploaded asset filename.")
-              if "/" in filename or "\\\\" in filename or filename in {".", ".."}:
+              if any(ch in filename for ch in ("/", chr(92))) or filename in {".", ".."}:
                   raise SystemExit("Enter the exact video filename only, without folder paths.")
               if not filename.lower().endswith((".mp4", ".mov", ".webm", ".m4v", ".mkv")):
                   raise SystemExit("Unsupported file extension. Upload MP4, MOV, WebM, M4V or MKV.")
