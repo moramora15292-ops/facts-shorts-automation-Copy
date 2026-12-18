@@ -6,7 +6,7 @@ This workflow turns an authorized source video into five captioned vertical Shor
 
 The workflow offers two engines in the **Run workflow** form:
 
-- **ShortsFlow (default, v0.10.1):** MIT-licensed, local Whisper transcription, meaning-based highlight picking, speaker-aware portrait reframing, animated Hormozi captions, cold-open hooks, hook overlays, tighter pacing, clip reports and high-quality rendering. The workflow uses your local Ollama Qwen3 8B model for AI text and moment selection. It does not require an AI API key or a paid clipper subscription.
+- **ShortsFlow (default, v0.10.1):** MIT-licensed, local Whisper transcription, meaning-based highlight picking, speaker-aware portrait reframing, animated Hormozi captions, cold-open hooks, hook overlays, tighter pacing, clip reports and high-quality rendering. The workflow uses your local Ollama Qwen3 8B model for AI text and moment selection. It also enables ShortsFlow's podcast-specific high-energy auto-edit, clean audio, animated captions, hook overlays, cold-open treatment and high-quality rendering. It does not require an AI API key or a paid clipper subscription.
 - **HotClip (original fallback):** the existing HotClip pipeline pinned to commit `91978a407518a3c4c53e159cac895cdafd4d95a7`. It remains available from the engine selector.
 
 Both engines run in the GitHub Actions job. They use CPU-based speech processing on the standard hosted runner; long podcasts can take a substantial amount of time.
@@ -40,6 +40,10 @@ The workflow uses yt-dlp's standard public extractors for supported websites. It
 YouTube sometimes blocks cloud-hosted GitHub runners with bot verification, including for videos that can be watched in a normal browser. Updating yt-dlp can fix some extractor bugs, but it cannot guarantee that YouTube will serve a file to a particular cloud runner. No legitimate downloader can promise to download every YouTube video: private, deleted, age-gated, members-only, region-restricted, DRM-protected, login-required or bot-blocked sources may not be downloadable by this workflow.
 
 When YouTube blocks a page, use an actual direct HTTPS video-file URL provided by the rights-holder, or obtain the source file through the creator's authorized download/export route. A YouTube watch-page URL is not a direct video file. The direct-file downloader validates HTTPS, follows only HTTPS redirects, recognizes common video formats, streams the download, and enforces a 4 GB limit.
+
+For **your own uploads**, YouTube's official supported path is YouTube Studio's Download action, or Google Takeout for a bulk export. YouTube Help says Studio downloads are MP4 and may be 720p or 360p; YouTube says you cannot download other users' videos through that feature. Upload the exported file to a permitted HTTPS file host or use a direct video-file URL in this workflow. See [YouTube's download instructions](https://support.google.com/youtube/answer/56100) and [Google Takeout](https://takeout.google.com/).
+
+The YouTube Data API used by this project for publishing is not a video-file download API. YouTube's developer policies say API clients must not download or store audiovisual copies without YouTube's prior written approval. Do not treat a successful yt-dlp extraction as proof that the download is allowed; obtain the source through an authorized route.
 
 Only process content you own, have permission to use, or are otherwise legally entitled to download and republish. Public visibility alone does not grant reuse rights.
 
