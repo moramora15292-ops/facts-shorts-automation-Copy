@@ -3,9 +3,25 @@ name: Free AI Podcast Clipper — 5 YouTube Shorts
 on:
   workflow_dispatch:
     inputs:
-      podcast_url:
-        description: Public video page supported by yt-dlp, or direct HTTPS video-file URL supplied by the rights-holder
+      source_mode:
+        description: Choose a video URL, or a video file uploaded from your computer as a GitHub Release asset
         required: true
+        type: choice
+        options:
+          - url
+          - computer_file
+        default: url
+      podcast_url:
+        description: Public video page or direct HTTPS video-file URL (used when source_mode is url)
+        required: false
+        type: string
+      release_tag:
+        description: Published GitHub Release tag containing your computer-uploaded video (used in computer_file mode)
+        required: false
+        type: string
+      release_asset_name:
+        description: Exact video filename attached to that GitHub Release, including extension (for example podcast.mp4)
+        required: false
         type: string
       confirm_rights:
         description: I own this video or have permission to download, edit, and republish it
@@ -81,13 +97,53 @@ jobs:
           python -m py_compile process_podcast.py
           python process_podcast.py --help
 
-      # Fail early on a YouTube bot check, unsupported page, or bad file URL.
+      - name: Resolve the selected video source
+        id: source
+        env:
+          SOURCE_MODE: ${{ inputs.source_mode }}
+          PODCAST_URL_INPUT: ${{ inputs.podcast_url }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_ASSET_NAME: ${{ inputs.release_asset_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import quote
+
+          mode = os.environ.get("SOURCE_MODE", "url")
+          if mode == "url":
+              url = os.environ.get("PODCAST_URL_INPUT", "").strip()
+              if not url:
+                  raise SystemExit("Enter a video-page URL or direct HTTPS video-file URL.")
+          elif mode == "computer_file":
+              tag = os.environ.get("RELEASE_TAG", "").strip()
+              filename = os.environ.get("RELEASE_ASSET_NAME", "").strip()
+              repository = os.environ["REPOSITORY"]
+              if not tag or not filename:
+                  raise SystemExit("Computer file mode requires both the published Release tag and exact uploaded asset filename.")
+              if "/" in filename or "\\\\" in filename or filename in {".", ".."}:
+                  raise SystemExit("Enter the exact video filename only, without folder paths.")
+              if not filename.lower().endswith((".mp4", ".mov", ".webm", ".m4v", ".mkv")):
+                  raise SystemExit("Unsupported file extension. Upload MP4, MOV, WebM, M4V or MKV.")
+              url = (
+                  f"https://github.com/{repository}/releases/download/"
+                  f"{quote(tag, safe='')}/{quote(filename, safe='')}"
+              )
+          else:
+              raise SystemExit("Unknown source_mode. Choose url or computer_file.")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("source_url=" + url + "\\n")
+          print("Video source configured. The source will be checked before AI models are installed.")
+          PY
+
+      # Fail early on a YouTube bot check, unsupported page, bad file URL, or missing release asset.
       # Do this before installing Ollama / Whisper / HotClip / ShortsFlow models.
       - name: Download and validate the source video first
         id: download
         timeout-minutes: 65
         env:
-          PODCAST_URL: ${{ inputs.podcast_url }}
+          PODCAST_URL: ${{ steps.source.outputs.source_url }}
           CONFIRM_RIGHTS: ${{ inputs.confirm_rights }}
         run: python process_podcast.py --download-only
 
@@ -159,7 +215,7 @@ jobs:
       - name: AI clip, quality-check and publish five Shorts
         timeout-minutes: 240
         env:
-          PODCAST_URL: ${{ inputs.podcast_url }}
+          PODCAST_URL: ${{ steps.source.outputs.source_url }}
           PODCAST_SOURCE_PATH: ${{ steps.download.outputs.source_path }}
           CONFIRM_RIGHTS: ${{ inputs.confirm_rights }}
           CLIP_ENGINE: ${{ inputs.clip_engine }}
