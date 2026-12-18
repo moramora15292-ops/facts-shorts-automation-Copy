@@ -1,0 +1,101 @@
+
+name: Facts Shorts Automation
+
+on:
+  schedule:
+    - cron: '0 8 * * *'
+    - cron: '0 13 * * *'
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: facts-shorts-publisher
+  cancel-in-progress: false
+
+jobs:
+  create-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Install Python and FFmpeg
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Prepare project folders
+        run: |
+          mkdir -p src data dashboard
+          cp create_video.py src/
+          cp publish_youtube.py src/
+          cp publish_tiktok.py src/
+          cp update_status.py src/
+          cp facts.json data/
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Create facts video
+        run: |
+          python src/create_video.py
+
+      - name: Publish to YouTube
+        id: youtube
+        if: ${{ secrets.YOUTUBE_CLIENT_ID != '' && secrets.YOUTUBE_CLIENT_SECRET != '' && secrets.YOUTUBE_REFRESH_TOKEN != '' }}
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: |
+          python src/publish_youtube.py
+
+      - name: Update dashboard status
+        if: always()
+        env:
+          RUN_STATUS: ${{ job.status }}
+          RUN_MESSAGE: Automated facts video workflow
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from datetime import datetime, timezone
+
+          p = Path("dashboard/status.json")
+          p.parent.mkdir(exist_ok=True)
+          try:
+              data = json.loads(p.read_text())
+          except Exception:
+              data = {"runs": []}
+
+          data["runs"].insert(0, {
+              "time": datetime.now(timezone.utc).isoformat(),
+              "status": os.environ["RUN_STATUS"],
+              "message": os.environ["RUN_MESSAGE"]
+          })
+          data["runs"] = data["runs"][:100]
+          p.write_text(json.dumps(data, indent=2))
+          PY
+
+      - name: Save dashboard status
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dashboard/status.json
+          git diff --cached --quiet || git commit -m "Update automation status"
+          git push
