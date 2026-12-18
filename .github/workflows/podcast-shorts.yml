@@ -117,10 +117,21 @@ jobs:
           from urllib.parse import quote
 
           mode = os.environ.get("SOURCE_MODE", "url")
+          podcast_url = os.environ.get("PODCAST_URL_INPUT", "").strip()
+          cloud_file_url = os.environ.get("CLOUD_FILE_URL", "").strip()
+
+          # GitHub's manual-run form defaults to "url". If the user pasted a
+          # Drive/Dropbox link but left that default unchanged, infer cloud mode.
+          if mode == "url" and not podcast_url and cloud_file_url:
+              mode = "cloud_link"
+              print("Detected a cloud share link in cloud_file_url; switching to cloud_link mode.")
+
           if mode == "url":
-              url = os.environ.get("PODCAST_URL_INPUT", "").strip()
+              url = podcast_url
               if not url:
-                  raise SystemExit("Enter a video-page URL or direct HTTPS video-file URL.")
+                  raise SystemExit(
+                      "Enter a video URL, or paste your Google Drive/Dropbox link in cloud_file_url."
+                  )
           elif mode == "computer_file":
               tag = os.environ.get("RELEASE_TAG", "").strip()
               filename = os.environ.get("RELEASE_ASSET_NAME", "").strip()
@@ -136,14 +147,14 @@ jobs:
                   f"{quote(tag, safe='')}/{quote(filename, safe='')}"
               )
           elif mode == "cloud_link":
-              url = os.environ.get("CLOUD_FILE_URL", "").strip()
+              url = cloud_file_url
               from urllib.parse import urlparse
               parsed = urlparse(url)
               host = (parsed.hostname or "").lower()
               is_drive = host in {"drive.google.com", "docs.google.com"}
               is_dropbox = host == "dropbox.com" or host.endswith(".dropbox.com") or host.endswith(".dropboxusercontent.com")
-              if parsed.scheme != "https" or not (is_drive or is_dropbox):
-                  raise SystemExit("Cloud link mode accepts HTTPS Google Drive or Dropbox share links only.")
+              if not url or parsed.scheme != "https" or not (is_drive or is_dropbox):
+                  raise SystemExit("Cloud link mode requires an HTTPS Google Drive or Dropbox share link in cloud_file_url.")
           else:
               raise SystemExit("Unknown source_mode. Choose url, computer_file or cloud_link.")
 
