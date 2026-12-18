@@ -676,7 +676,7 @@ def main() -> None:
         output_path = os.environ.get("GITHUB_OUTPUT")
         if output_path:
             with open(output_path, "a", encoding="utf-8") as output:
-                output.write(f"source_path={video_path.resolve()}\\n")
+                output.write(f"source_path={video_path.resolve()}" + chr(10))
         print(f"Validated source ready for the clipping stage: {video_path.resolve()}")
         return
 
@@ -692,7 +692,7 @@ def main() -> None:
     manifest = run_shortsflow(video_path) if engine == "shortsflow" else run_hotclip(video_path)
     usable = eligible_clips(manifest)
 
-    print(f"HotClip produced {len(usable)} usable clips after quality checks.")
+    print(f"{engine.capitalize()} produced {len(usable)} usable clips after quality checks.")
     if len(usable) < MIN_CLIPS_REQUIRED:
         fail(
             f"Only {len(usable)} clips passed the checks; five are required. "
