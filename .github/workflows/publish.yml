@@ -54,6 +54,8 @@ jobs:
         run: |
           python src/create_video.py
           
+      
+      
       - name: Publish to YouTube
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
@@ -61,10 +63,11 @@ jobs:
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
         run: |
           if [ -z "$YOUTUBE_CLIENT_ID" ] || [ -z "$YOUTUBE_CLIENT_SECRET" ] || [ -z "$YOUTUBE_REFRESH_TOKEN" ]; then
-            echo "YouTube credentials are not configured. Skipping upload."
+            echo "YouTube credentials missing. Skipping upload."
             exit 0
           fi
           python src/publish_youtube.py
+
 
       - name: Update dashboard status
         if: always()
