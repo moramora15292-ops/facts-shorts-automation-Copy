@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       podcast_url:
-        description: YouTube URL or direct HTTPS video-file URL supplied by the rights-holder
+        description: Public video-page URL supported by yt-dlp, or direct HTTPS video-file URL supplied by the rights-holder
         required: true
         type: string
       confirm_rights:
