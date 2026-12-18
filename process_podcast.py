@@ -96,7 +96,7 @@ def run_download(source_url: str) -> Path:
         "--extractor-retries", "3",
         "--js-runtimes", "deno",
         "--write-info-json",
-        "--max-filesize", "6G",
+        "--max-filesize", "4G",
         "-f", "bv*[height<=1080]+ba/b[height<=1080]",
         "--merge-output-format", "mp4",
         "-o", template,
@@ -120,7 +120,7 @@ def run_download(source_url: str) -> Path:
         detail = (completed.stderr or completed.stdout or "yt-dlp returned an unknown error")[-6000:]
         fail(
             "YouTube source download failed. The video may be unavailable to normal "
-            "public extraction, exceed the 6 GB safety cap, or require access that "
+            "public extraction, exceed the 4 GB safety cap, or require access that "
             "this workflow is not configured to bypass.\n" + detail
         )
 
@@ -144,6 +144,8 @@ def run_download(source_url: str) -> Path:
     video_path = candidates[0]
     if video_path.stat().st_size < 1_000_000:
         fail("Downloaded source is unexpectedly small; refusing to process it.")
+    if video_path.stat().st_size > 4 * 1024**3:
+        fail("The merged source exceeds the 4 GB safety limit for the free runner disk. Use a shorter or lower-bitrate authorized source.")
     info_path = video_path.with_suffix(".info.json")
     if not info_path.is_file():
         print("::warning::YouTube metadata sidecar was not created; replay heatmap/chapter hints may be unavailable.")
