@@ -45,7 +45,7 @@ def fail(message: str, exit_code: int = 1) -> None:
     raise SystemExit(exit_code)
 
 
-def require_environment(require_processing: bool = True) -> str:
+def require_environment(require_processing: bool = True, allow_local_source: bool = False) -> str:
     source_url = os.environ.get("PODCAST_URL", "").strip()
     rights_confirmed = os.environ.get("CONFIRM_RIGHTS", "").strip().lower() == "true"
 
@@ -58,10 +58,21 @@ def require_environment(require_processing: bool = True) -> str:
     )
     is_https_page = parsed.scheme == "https" and bool(host)
     if not source_url or not is_https_page:
-        fail(
-            "Enter an HTTPS video-page URL from a website supported by yt-dlp, "
-            "or an HTTPS direct video-file URL supplied by the rights-holder."
-        )
+        local_raw = os.environ.get("PODCAST_SOURCE_PATH", "").strip()
+        local_path = Path(local_raw).expanduser() if local_raw else None
+        if allow_local_source and local_path and local_path.is_file():
+            allowed = {".mp4", ".mov", ".webm", ".m4v", ".mkv"}
+            if local_path.suffix.lower() not in allowed:
+                fail("Local video must be MP4, MOV, WebM, M4V or MKV.")
+            if local_path.stat().st_size < 1_000_000:
+                fail("The local video file is unexpectedly small; refusing to process it.")
+            source_url = f"Local computer file: {local_path.name}"
+            print(f"Using the video directly from this computer: {local_path.name}")
+        else:
+            fail(
+                "Enter an HTTPS video-page URL / direct video-file URL, or supply an existing "
+                "PODCAST_SOURCE_PATH when using the dedicated local-runner workflow."
+            )
     if not rights_confirmed:
         fail(
             "Rights confirmation is required. Only process videos you own or are "
@@ -817,7 +828,10 @@ def main() -> None:
     group.add_argument("--process-only", action="store_true", help="process the already-downloaded source at PODCAST_SOURCE_PATH")
     args = parser.parse_args()
 
-    source_url = require_environment(require_processing=not args.download_only)
+    source_url = require_environment(
+        require_processing=not args.download_only,
+        allow_local_source=args.process_only,
+    )
     if args.download_only:
         video_path = run_download(source_url)
         output_path = os.environ.get("GITHUB_OUTPUT")
