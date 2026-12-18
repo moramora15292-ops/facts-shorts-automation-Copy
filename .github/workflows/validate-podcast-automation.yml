@@ -44,8 +44,13 @@ jobs:
           assert "jobs" in workflow and "clip-and-publish" in workflow["jobs"]
           assert workflow["jobs"]["clip-and-publish"]["timeout-minutes"] <= 360
           script = Path("process_podcast.py").read_text(encoding="utf-8")
-          for required in ("--download-only", "--process-only", "def run_shortsflow", "YOUTUBE_REFRESH_TOKEN"):
+          for required in (
+              "--download-only", "--process-only", "def run_shortsflow",
+              "def download_google_drive_video", "def download_dropbox_video",
+              "def source_download_budget", "YOUTUBE_REFRESH_TOKEN"
+          ):
               assert required in script, f"missing integration: {required}"
+          assert "gdown>=" in Path("requirements.txt").read_text(encoding="utf-8")
 
           steps = workflow["jobs"]["clip-and-publish"]["steps"]
           resolver = next(step for step in steps if step.get("id") == "source")
@@ -75,6 +80,18 @@ jobs:
                "RELEASE_ASSET_NAME": "my podcast.mp4", "REPOSITORY": "owner/repo"},
               "https://github.com/owner/repo/releases/download/podcast-01/my%20podcast.mp4"
           )
-          print("Workflow YAML, URL mode, computer-file release mode and podcast integration checks passed.")
+          run_resolver(
+              {"SOURCE_MODE": "cloud_link",
+               "CLOUD_FILE_URL": "https://drive.google.com/file/d/FILE_ID/view?usp=sharing",
+               "REPOSITORY": "owner/repo"},
+              "https://drive.google.com/file/d/FILE_ID/view?usp=sharing"
+          )
+          run_resolver(
+              {"SOURCE_MODE": "cloud_link",
+               "CLOUD_FILE_URL": "https://www.dropbox.com/s/example/video.mp4?dl=0",
+               "REPOSITORY": "owner/repo"},
+              "https://www.dropbox.com/s/example/video.mp4?dl=0"
+          )
+          print("Workflow YAML, URL, release-file, Google Drive and Dropbox source resolution checks passed.")
 
           PY
