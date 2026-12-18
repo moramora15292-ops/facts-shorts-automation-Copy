@@ -34,6 +34,9 @@ jobs:
           python -m pip install --quiet pyyaml
           python - <<'PY'
           from pathlib import Path
+          import os
+          import subprocess
+          import tempfile
           import yaml
 
           workflow = yaml.safe_load(Path(".github/workflows/podcast-shorts.yml").read_text(encoding="utf-8"))
@@ -43,5 +46,35 @@ jobs:
           script = Path("process_podcast.py").read_text(encoding="utf-8")
           for required in ("--download-only", "--process-only", "def run_shortsflow", "YOUTUBE_REFRESH_TOKEN"):
               assert required in script, f"missing integration: {required}"
-          print("Workflow YAML and podcast integration checks passed.")
+
+          steps = workflow["jobs"]["clip-and-publish"]["steps"]
+          resolver = next(step for step in steps if step.get("id") == "source")
+          resolver_script = resolver["run"]
+
+          def run_resolver(values, expected):
+              with tempfile.NamedTemporaryFile(mode="r+", encoding="utf-8") as output:
+                  env = os.environ.copy()
+                  env.update(values)
+                  env["GITHUB_OUTPUT"] = output.name
+                  result = subprocess.run(
+                      ["bash", "-e", "-c", resolver_script],
+                      env=env, text=True, capture_output=True, timeout=15
+                  )
+                  assert result.returncode == 0, result.stderr or result.stdout
+                  output.seek(0)
+                  actual = output.read()
+                  assert actual == "source_url=" + expected + chr(10), repr(actual)
+
+          run_resolver(
+              {"SOURCE_MODE": "url", "PODCAST_URL_INPUT": "https://example.com/test.mp4",
+               "REPOSITORY": "owner/repo"},
+              "https://example.com/test.mp4"
+          )
+          run_resolver(
+              {"SOURCE_MODE": "computer_file", "RELEASE_TAG": "podcast-01",
+               "RELEASE_ASSET_NAME": "my podcast.mp4", "REPOSITORY": "owner/repo"},
+              "https://github.com/owner/repo/releases/download/podcast-01/my%20podcast.mp4"
+          )
+          print("Workflow YAML, URL mode, computer-file release mode and podcast integration checks passed.")
+
           PY
