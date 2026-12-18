@@ -36,7 +36,7 @@ After the run, open the workflow run's Summary to see the five YouTube Shorts li
 
 ## What "free" means here
 
-This repository is public, so standard ubuntu-latest GitHub-hosted runners are currently free and unlimited for public-repository jobs. The standard runner has finite resources (currently 4 CPU cores, 16 GB RAM and 14 GB SSD). GitHub also imposes a six-hour maximum per job. Very long or high-bitrate sources may run out of disk or time; the workflow fails rather than switching to a paid service. Keep the repository public and use only standard runners to preserve the no-runner-charge setup.
+This repository is public, so standard ubuntu-latest GitHub-hosted runners are currently free and unlimited for public-repository jobs. The standard runner has finite resources (currently 4 CPU cores, 16 GB RAM and 14 GB SSD). GitHub also imposes a six-hour maximum per job. Very long or high-bitrate sources may exceed the 4 GB source-file safety limit, run out of disk, or exceed the six-hour job limit; the workflow fails rather than switching to a paid service. Keep the repository public and use only standard runners to preserve the no-runner-charge setup.
 
 YouTube upload still uses Google's Data API and your existing OAuth project. Google's API quota and platform rules still apply. This workflow does not buy quota or use a third-party publishing service.
 
