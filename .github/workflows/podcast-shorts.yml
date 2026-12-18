@@ -4,12 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       source_mode:
-        description: Choose a video URL, or a video file uploaded from your computer as a GitHub Release asset
+        description: Choose a video URL, a GitHub Release asset, or a large Google Drive/Dropbox link
         required: true
         type: choice
         options:
           - url
           - computer_file
+          - cloud_link
         default: url
       podcast_url:
         description: Public video page or direct HTTPS video-file URL (used when source_mode is url)
@@ -21,6 +22,10 @@ on:
         type: string
       release_asset_name:
         description: Exact video filename attached to that GitHub Release, including extension (for example podcast.mp4)
+        required: false
+        type: string
+      cloud_file_url:
+        description: Public Google Drive or Dropbox share link for a large video (Anyone with the link can view)
         required: false
         type: string
       confirm_rights:
@@ -104,6 +109,7 @@ jobs:
           PODCAST_URL_INPUT: ${{ inputs.podcast_url }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           RELEASE_ASSET_NAME: ${{ inputs.release_asset_name }}
+          CLOUD_FILE_URL: ${{ inputs.cloud_file_url }}
           REPOSITORY: ${{ github.repository }}
         run: |
           python - <<'PY'
@@ -129,8 +135,17 @@ jobs:
                   f"https://github.com/{repository}/releases/download/"
                   f"{quote(tag, safe='')}/{quote(filename, safe='')}"
               )
+          elif mode == "cloud_link":
+              url = os.environ.get("CLOUD_FILE_URL", "").strip()
+              from urllib.parse import urlparse
+              parsed = urlparse(url)
+              host = (parsed.hostname or "").lower()
+              is_drive = host in {"drive.google.com", "docs.google.com"}
+              is_dropbox = host == "dropbox.com" or host.endswith(".dropbox.com") or host.endswith(".dropboxusercontent.com")
+              if parsed.scheme != "https" or not (is_drive or is_dropbox):
+                  raise SystemExit("Cloud link mode accepts HTTPS Google Drive or Dropbox share links only.")
           else:
-              raise SystemExit("Unknown source_mode. Choose url or computer_file.")
+              raise SystemExit("Unknown source_mode. Choose url, computer_file or cloud_link.")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("source_url=" + url + chr(10))
