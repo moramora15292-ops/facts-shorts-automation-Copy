@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Facts Shorts Dashboard</title>
+<style>
+body{font:16px system-ui;background:#0b1220;color:#eef4ff;margin:0;padding:28px}main{max-width:900px;margin:auto}
+h1{font-size:30px}.muted{color:#9fb0c8}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.card{background:#152238;border:1px solid #29405f;border-radius:14px;padding:18px}.status{font-weight:700}
+table{width:100%;border-collapse:collapse;margin-top:18px}td,th{text-align:left;padding:12px;border-bottom:1px solid #29405f}
+.ok{color:#70e0a0}.bad{color:#ff9d9d}
+</style></head><body><main><h1>Facts Shorts Automation</h1><p class="muted">Cloud publishing monitor · refresh to see latest runs</p>
+<div class="grid"><div class="card"><div class="muted">Schedule</div><h2>3 / day</h2></div><div class="card"><div class="muted">Video format</div><h2>9:16 · MP4</h2></div><div class="card"><div class="muted">Platforms</div><h2>YouTube · TikTok*</h2></div></div>
+<p class="muted">*TikTok requires developer approval and an audited publishing app.</p><div class="card"><h2>Recent runs</h2><table><thead><tr><th>Time</th><th>Status</th><th>Details</th></tr></thead><tbody id="rows"><tr><td colspan="3">Loading…</td></tr></tbody></table></div>
+</main><script>
+fetch('./status.json').then(r=>r.json()).then(d=>{let rows=document.getElementById('rows');rows.innerHTML='';
+(d.runs||[]).forEach(x=>{let tr=document.createElement('tr');[new Date(x.time).toLocaleString(),x.status,x.message+(x.youtube_id?' · YouTube ID: '+x.youtube_id:'')].forEach((v,i)=>{let td=document.createElement('td');td.textContent=v;if(i===1)td.className=x.status==='success'?'ok':'bad';tr.appendChild(td)});rows.appendChild(tr)});
+if(!rows.children.length)rows.innerHTML='<tr><td colspan="3">No runs yet</td></tr>'}).catch(()=>document.getElementById('rows').innerHTML='<tr><td colspan="3">Status file not available yet.</td></tr>');
+</script></body></html>
