@@ -731,20 +731,34 @@ def eligible_clips(manifest: dict) -> list[tuple[dict, Path]]:
             has_audio = any(stream.get("codec_type") == "audio" for stream in streams)
             width = int(video_stream.get("width") or 0)
             height = int(video_stream.get("height") or 0)
+            aspect_ratio = width / height if height else 0
         except (ValueError, TypeError, KeyError, StopIteration, json.JSONDecodeError):
             continue
+
+        # Shorts must be genuinely vertical, not merely a landscape file that
+        # happens to be a few pixels taller. Keep a tolerance for common 4:5
+        # and 9:16 exports while rejecting square/landscape or tiny renders.
+        valid_vertical = 0.45 <= aspect_ratio <= 0.70
+        valid_resolution = width >= 360 and height >= 720
         if (
             path.stat().st_size < 100_000
             or not (10 <= duration <= 180)
             or not has_audio
-            or width <= 0
-            or height <= width
+            or not valid_vertical
+            or not valid_resolution
         ):
-            print(f"Skipping clip that failed MP4, audio, portrait or duration checks: {path.name}")
+            print(
+                f"Skipping clip that failed MP4, audio, vertical aspect ratio, "
+                f"minimum resolution or duration checks: {path.name} "
+                f"({width}x{height}, {duration:.1f}s)."
+            )
             continue
 
         clip = dict(clip)
         clip["_duration_seconds"] = duration
+        clip["_width"] = width
+        clip["_height"] = height
+        clip["_aspect_ratio"] = round(aspect_ratio, 4)
         result.append((clip, path))
 
     result.sort(
