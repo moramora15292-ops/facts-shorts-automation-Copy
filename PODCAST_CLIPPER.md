@@ -26,7 +26,7 @@ Do not create an OPENSHORTS_API_KEY. This workflow no longer uses it.
 1. Open this repository's Actions tab.
 2. Choose Free Local Podcast Clipper — 5 YouTube Shorts.
 3. Click Run workflow.
-4. Paste a YouTube podcast URL.
+4. Paste a YouTube podcast URL, or a direct HTTPS URL to a video file supplied by the rights-holder (MP4, MOV, WebM, M4V or MKV).
 5. Tick the rights confirmation only when you own the content or have explicit permission to download, edit and republish it.
 6. Run the workflow.
 
@@ -42,7 +42,7 @@ YouTube upload still uses Google's Data API and your existing OAuth project. Goo
 
 ## Source-video rights and download restrictions
 
-Public availability does not grant reuse rights. Use only your own content, Creative Commons content whose terms permit the intended use, or videos for which you have written permission / a valid creator clipping-program authorization. Follow YouTube's Terms and any applicable license. The downloader uses ordinary yt-dlp extraction without cookies, proxies or access-control bypasses. Videos that require a login, are blocked, or cannot be retrieved through normal public extraction will fail; this workflow does not attempt to bypass those restrictions.
+Public availability does not grant reuse rights. Use only your own content, Creative Commons content whose terms permit the intended use, or videos for which you have written permission / a valid creator clipping-program authorization. Follow YouTube's Terms and any applicable license. YouTube URLs use ordinary yt-dlp extraction without cookies, proxies or access-control bypasses. If YouTube blocks the runner with bot verification, the workflow stops with a clear message. As an alternative, provide a direct HTTPS video-file URL from the rights-holder (MP4, MOV, WebM, M4V or MKV); the workflow streams that file to the runner and enforces the same 4 GB cap. A normal watch-page URL from another site is not a direct video file. This workflow does not attempt to bypass login or access restrictions.
 
 ## Output and quality rules
 
