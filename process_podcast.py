@@ -48,11 +48,11 @@ def require_environment() -> str:
         or host == "youtube.com"
         or host.endswith(".youtube.com")
     )
-    is_direct_https = parsed.scheme == "https" and bool(host) and not is_youtube
-    if not source_url or not (is_youtube or is_direct_https):
+    is_https_page = parsed.scheme == "https" and bool(host)
+    if not source_url or not is_https_page:
         fail(
-            "Enter a YouTube URL or an HTTPS direct video-file URL supplied by "
-            "the rights-holder. Plain HTTP and other website pages are not accepted."
+            "Enter an HTTPS video-page URL from a website supported by yt-dlp, "
+            "or an HTTPS direct video-file URL supplied by the rights-holder."
         )
     if not rights_confirmed:
         fail(
@@ -155,11 +155,13 @@ def download_direct_video(source_url: str) -> Path:
 
 
 def run_download(source_url: str) -> Path:
-    """Download a public YouTube source normally, or a supplied HTTPS video file."""
+    """Download a direct video file, or use yt-dlp's normal public site extractors."""
     prepare_source_dir()
-    host = (urlparse(source_url).hostname or "").lower()
+    parsed = urlparse(source_url)
+    host = (parsed.hostname or "").lower()
     is_youtube = host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
-    if not is_youtube:
+    direct_extensions = {".mp4", ".mov", ".webm", ".m4v", ".mkv"}
+    if not is_youtube and Path(parsed.path).suffix.lower() in direct_extensions:
         return download_direct_video(source_url)
 
     template = str(SOURCE_DIR / "podcast.%(ext)s")
@@ -182,8 +184,8 @@ def run_download(source_url: str) -> Path:
         source_url,
     ]
 
-    print("Downloading the supplied YouTube podcast with standard yt-dlp extraction.")
-    print("No cookies, proxy, account session, or restriction-bypass method is configured.")
+    print("Downloading the supplied video page with yt-dlp's standard public extractor.")
+    print("This supports sites with yt-dlp extractors; no cookies, proxy, account session, or restriction bypass is configured.")
     completed = subprocess.run(
         command,
         cwd=ROOT,
@@ -198,15 +200,18 @@ def run_download(source_url: str) -> Path:
         detail = (completed.stderr or completed.stdout or "yt-dlp returned an unknown error")[-6000:]
         if "Sign in to confirm you’re not a bot" in detail or "Sign in to confirm you're not a bot" in detail:
             fail(
-                "YouTube blocked automated public extraction for this video (bot verification). "
-                "This workflow intentionally does not use browser cookies, account sessions, "
-                "proxies, or access-control bypasses. Use a direct HTTPS video-file URL supplied "
-                "by the rights-holder, or choose a source YouTube makes publicly downloadable."
+                "YouTube blocked this GitHub cloud runner with bot verification. "
+                "There is no reliable code-only fix for that server-side block. "
+                "Use a direct HTTPS video-file URL supplied by the rights-holder, "
+                "or another source that permits public downloading. No login, proxy, "
+                "or access-control bypass was attempted."
             )
         fail(
-            "YouTube source download failed through normal public extraction. The video may be "
-            "unavailable, exceed the 4 GB safety cap, or require access this workflow does not "
-            "use. No login or restriction bypass was attempted.\n" + detail
+            "The source website could not be downloaded through yt-dlp's normal public "
+            "extractor. The site may be unsupported, the video may be unavailable, "
+            "or access may require a login/DRM/restriction this workflow does not use. "
+            "Try a direct HTTPS video-file URL supplied by the rights-holder. "
+            "No access-control bypass was attempted.\n" + detail
         )
 
     candidates: list[Path] = []
