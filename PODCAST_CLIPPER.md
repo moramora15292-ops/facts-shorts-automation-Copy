@@ -69,6 +69,33 @@ The download code has an 8 GiB hard ceiling, but it also checks free disk space 
 
 The free `ubuntu-latest` runner has 14 GB of SSD in total, not 14 GB reserved for the source video. If the input is larger than the workflow's calculated safe budget, it stops before filling the disk and tells you to use a smaller/compressed file or process it on a computer with more free storage. A paid larger GitHub runner or a properly secured self-hosted runner is needed for inputs that exceed the standard runner's capacity. Do not expect a 20–50 GB source file to fit on the standard free runner.
 
+## Run very large videos directly on your Windows PC
+
+If the video is bigger than the cloud runner's available safe disk budget, use the separate **Large Podcast Clipper — Process Directly on My PC** workflow. It reads the file from your computer's disk; the original video is not uploaded to GitHub Releases or copied to a cloud storage service. Only the final clips and reports are uploaded as a GitHub Actions artifact, and the finished Shorts are published through your existing YouTube secrets.
+
+**Security requirement:** this uses a self-hosted GitHub Actions runner on your computer. GitHub warns that self-hosted runners should almost never be used with public repositories because untrusted workflow code from public pull requests could compromise the machine. This repository is currently public, so **do not connect your personal computer as a self-hosted runner while the repository is public**. First change the repository visibility to **Private**, and only allow trusted collaborators to contribute/run workflows. GitHub's security guidance: https://docs.github.com/en/actions/reference/security/secure-use
+
+### One-time setup
+
+1. In GitHub, open **Settings → General → Danger Zone → Change repository visibility → Private**. This changes who can see the source repository; it is required before connecting a personal computer as a runner.
+2. On your Windows PC, install **FFmpeg** (full build) and **Ollama**. Keep Ollama running. Node.js and Python are installed by the workflow's setup steps.
+3. In the repository, open **Settings → Actions → Runners → New self-hosted runner**.
+4. Select **Windows** and **x64**, then follow the exact download/configuration commands GitHub shows for this repository. Do not share the registration token.
+5. During runner configuration, add the custom label **`podcast-local`**. The workflow only targets a Windows runner with that label.
+6. Start the runner with `run.cmd` in the Windows account that can read your video folder. Keep the runner process open while the job runs. Avoid installing it as a service under a different account that cannot access your files.
+7. Confirm FFmpeg, ffprobe and Ollama work in that same account (for example, run `ffmpeg -version`, `ffprobe -version` and `ollama list`).
+
+### Run a local-file job
+
+1. Open **Actions → Large Podcast Clipper — Process Directly on My PC → Run workflow**.
+2. Enter the full Windows path, such as `D:\\Videos\\my-podcast.mp4`.
+3. Confirm that you own the video or have permission to edit and republish it.
+4. Run the workflow. It uses your computer's own disk and RAM to process the source, then uploads the five finished Shorts through your existing YouTube OAuth secrets.
+
+The local runner still has a six-hour GitHub Actions job limit and is limited by your computer's disk, memory and CPU. A PC with 16 GB RAM or more is recommended for the local Qwen3 8B model. Keep the source on a local disk, not a disconnected external drive or an unavailable network/mapped drive.
+
+If you do not want to make this repository private or configure a self-hosted runner, keep using **Source mode = cloud_link** for Google Drive/Dropbox files that fit the cloud runner's calculated disk budget. Do not register your personal PC as a runner to the current public repository.
+
 The first processing stage downloads and checks the input before installing the large AI models. That means an unavailable or blocked source stops early instead of making the runner download Ollama and the speech models first.
 
 ## Download and source limitations (important)
