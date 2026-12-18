@@ -54,6 +54,19 @@ jobs:
               assert required in script, f"missing integration: {required}"
           assert "gdown>=" in Path("requirements.txt").read_text(encoding="utf-8")
 
+          # Google Drive CLI must write in the source directory using its
+          # original filename, not treat the folder itself as an output file.
+          drive_downloader = script.split("def download_google_drive_video", 1)[1].split(
+              "def download_dropbox_video", 1
+          )[0]
+          assert '"--no-cookies"' in drive_downloader
+          assert "cwd=SOURCE_DIR" in drive_downloader
+          assert '"-O"' not in drive_downloader
+          video_finder = script.split("def find_single_downloaded_video", 1)[1].split(
+              "def download_google_drive_video", 1
+          )[0]
+          assert 'SOURCE_DIR.rglob("*")' in video_finder
+
           local_workflow = yaml.safe_load(Path(".github/workflows/podcast-shorts-local.yml").read_text(encoding="utf-8"))
           local_runner = local_workflow["jobs"]["clip-and-publish-local"]["runs-on"]
           assert all(label in local_runner for label in ("self-hosted", "Windows", "X64", "podcast-local"))
