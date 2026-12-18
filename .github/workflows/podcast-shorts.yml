@@ -133,7 +133,7 @@ jobs:
               raise SystemExit("Unknown source_mode. Choose url or computer_file.")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("source_url=" + url + "\\n")
+              output.write("source_url=" + url + chr(10))
           print("Video source configured. The source will be checked before AI models are installed.")
           PY
 
