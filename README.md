@@ -1,9 +1,9 @@
-# Facts Shorts Cloud Automation
+# YouTube Shorts Automation
 
-A GitHub Actions starter for producing one vertical facts video per scheduled run and publishing it to YouTube. It can run without your PC.
+A GitHub Actions project for creating narrated facts Shorts and turning authorized YouTube podcast videos into captioned vertical Shorts. It can run without your PC.
 
 ## What is included
-- Three scheduled runs per day (UTC schedule; edit `.github/workflows/publish.yml`).
+- Legacy facts-video workflow is retained for manual testing; its automatic schedule is disabled.
 - Original short fact scripts from a starter fact bank (not scraped/reposted clips).
 - Free, open-source rendering with FFmpeg and Edge TTS.
 - YouTube upload using the official YouTube Data API.
@@ -28,11 +28,15 @@ TikTok direct publishing is not guaranteed until your developer app and `video.p
 5. Run the workflow manually once. It creates one video and attempts YouTube publishing.
 6. Configure TikTok only after completing TikTok developer registration, OAuth consent, `video.publish` approval, creator-info/consent UX, and app audit. Set repository variable `ENABLE_TIKTOK=true` only then.
 
+## Free local podcast clipping
+
+The `Podcast to 5 YouTube Shorts` workflow uses [HotClip](https://github.com/xixihhhh/hotclip) pinned to a fixed release commit, local Ollama AI, local speech recognition, FFmpeg, and the existing YouTube OAuth secrets. It does not require OpenShorts, a clipping-service account, an AI API key, or monthly credits. Read `PODCAST_CLIPPER.md` for exact setup, limitations, and the required rights confirmation.
+
 ## YouTube OAuth
 Create an OAuth client in Google Cloud, enable YouTube Data API v3, authorize your own channel, and obtain a refresh token with the YouTube upload scope `https://www.googleapis.com/auth/youtube.upload`. Store the refresh token as a GitHub secret. Never paste it into chat or commit it.
 
 ## Scheduling
-The workflow runs at 08:00, 13:00 and 18:00 UTC (10:00, 15:00 and 20:00 Egypt time during UTC+2). GitHub cron can start late, and schedules are UTC. Edit cron expressions to change times.
+The legacy facts-video workflow is manual-only; no scheduled jobs are currently enabled. The podcast workflow is started manually from the Actions tab.
 
 ## Dashboard
 After the first successful Pages deployment, open the repository's GitHub Pages URL. Status is stored in `dashboard/status.json`. The dashboard is intentionally simple and static.
