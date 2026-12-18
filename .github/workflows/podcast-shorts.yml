@@ -1,10 +1,10 @@
-name: Free Local Podcast Clipper — 5 YouTube Shorts
+name: Free AI Podcast Clipper — 5 YouTube Shorts
 
 on:
   workflow_dispatch:
     inputs:
       podcast_url:
-        description: Public video-page URL supported by yt-dlp, or direct HTTPS video-file URL supplied by the rights-holder
+        description: Public video page supported by yt-dlp, or direct HTTPS video-file URL supplied by the rights-holder
         required: true
         type: string
       confirm_rights:
@@ -12,6 +12,14 @@ on:
         required: true
         type: boolean
         default: false
+      clip_engine:
+        description: ShortsFlow (new default) or the original HotClip engine
+        required: true
+        type: choice
+        options:
+          - shortsflow
+          - hotclip
+        default: shortsflow
 
 permissions:
   contents: read
@@ -22,13 +30,14 @@ concurrency:
 
 jobs:
   clip-and-publish:
-    # Standard ubuntu-latest runners are free for public repositories.
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
       OLLAMA_HOST: 127.0.0.1:11434
-      OLLAMA_CONTEXT_LENGTH: "16384"
-      OLLAMA_NUM_PARALLEL: "1"
+      LOCAL_LLM_URL: http://127.0.0.1:11434/api/chat
+      LLM_PROVIDER: ollama
+      LLM_MODEL: qwen3:8b
+      SHORTSFLOW_WHISPER_MODEL: base
       HOTCLIP_LLM_BASE_URL: http://127.0.0.1:11434/v1
       HOTCLIP_LLM_MODEL: qwen3:8b
       HOTCLIP_LLM_API_KEY: ollama
@@ -37,54 +46,73 @@ jobs:
       - name: Check out your automation
         uses: actions/checkout@v6
 
-      - name: Check out HotClip (pinned release, not a floating branch)
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Set up Node.js for animated captions
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Set up Deno for yt-dlp JavaScript support
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Install FFmpeg, fonts and media build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-liberation fonts-dejavu-core libcairo2-dev libpango1.0-dev pkg-config libglib2.0-dev
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Install Python dependencies and current yt-dlp
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install --upgrade "yt-dlp[default]>=2026.8.19"
+          python -m yt_dlp --version
+          python -m py_compile process_podcast.py
+          python process_podcast.py --help
+
+      # Fail early on a YouTube bot check, unsupported page, or bad file URL.
+      # Do this before installing Ollama / Whisper / HotClip / ShortsFlow models.
+      - name: Download and validate the source video first
+        id: download
+        timeout-minutes: 65
+        env:
+          PODCAST_URL: ${{ inputs.podcast_url }}
+          CONFIRM_RIGHTS: ${{ inputs.confirm_rights }}
+        run: python process_podcast.py --download-only
+
+      - name: Check out HotClip only when selected
+        if: inputs.clip_engine == 'hotclip'
         uses: actions/checkout@v6
         with:
           repository: xixihhhh/hotclip
           ref: 91978a407518a3c4c53e159cac895cdafd4d95a7
           path: tools/hotclip
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-
-      - name: Set up pnpm
+      - name: Set up pnpm for HotClip
+        if: inputs.clip_engine == 'hotclip'
         uses: pnpm/action-setup@v4
         with:
           version: 10
           run_install: false
 
-      - name: Check Python script syntax
-        run: python -m py_compile process_podcast.py
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: "22"
-
-      - name: Set up Deno for YouTube's JavaScript player
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
-
-      - name: Install FFmpeg and caption fonts
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-liberation fonts-dejavu-core
-          ffmpeg -version
-          ffprobe -version
-
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-
       - name: Install HotClip dependencies
+        if: inputs.clip_engine == 'hotclip'
         working-directory: tools/hotclip
+        timeout-minutes: 45
         run: pnpm install --frozen-lockfile
 
-      - name: Start local Ollama and download the free local AI model
+      - name: Start local Ollama and download the free AI model
+        timeout-minutes: 120
         run: |
           set -euo pipefail
           curl -fsSL https://ollama.com/install.sh | sh
@@ -93,27 +121,61 @@ jobs:
             nohup ollama serve >/tmp/ollama.log 2>&1 &
           fi
 
+          ready=false
           for attempt in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              ready=true
               break
             fi
             sleep 2
           done
+          if [ "$ready" != "true" ]; then
+            cat /tmp/ollama.log || true
+            echo "::error::Local Ollama did not become ready within two minutes."
+            exit 1
+          fi
 
-          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
           ollama pull qwen3:8b
           ollama list
 
-      - name: Download HotClip's local speech and quality models
+      - name: Install ShortsFlow clipping engine
+        if: inputs.clip_engine == 'shortsflow'
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          # CPU-only PyTorch avoids downloading unused multi-GB CUDA libraries.
+          python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "shortsflow[clip]==0.10.1"
+          shortsflow init
+          shortsflow doctor
+
+      - name: Download HotClip speech and quality models
+        if: inputs.clip_engine == 'hotclip'
         working-directory: tools/hotclip
+        timeout-minutes: 90
         run: pnpm -s cli doctor --download
 
-      - name: Download, clip, quality-check and publish five Shorts
+      - name: AI clip, quality-check and publish five Shorts
+        timeout-minutes: 240
         env:
           PODCAST_URL: ${{ inputs.podcast_url }}
+          PODCAST_SOURCE_PATH: ${{ steps.download.outputs.source_path }}
           CONFIRM_RIGHTS: ${{ inputs.confirm_rights }}
+          CLIP_ENGINE: ${{ inputs.clip_engine }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-        run: python process_podcast.py
+        run: python process_podcast.py --process-only
 
+      - name: Save finished Shorts and processing reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-shorts-${{ github.run_number }}
+          path: |
+            output/podcast-hotclip/**/*.mp4
+            output/podcast-hotclip/**/*.json
+            output/podcast-hotclip/**/*.md
+            output/hotclip-cli.log
+          if-no-files-found: warn
+          retention-days: 7
