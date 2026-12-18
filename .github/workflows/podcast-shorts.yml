@@ -41,6 +41,15 @@ on:
           - shortsflow
           - hotclip
         default: shortsflow
+      performance_profile:
+        description: Fast uses a smaller local model and quicker encoding; quality keeps the original heavier settings
+        required: true
+        type: choice
+        options:
+          - fast
+          - balanced
+          - quality
+        default: fast
 
 permissions:
   contents: read
@@ -56,12 +65,9 @@ jobs:
     env:
       OLLAMA_HOST: 127.0.0.1:11434
       LOCAL_LLM_URL: http://127.0.0.1:11434/api/chat
-      LOCAL_LLM_MODEL: qwen3:8b
       LLM_PROVIDER: ollama
-      LLM_MODEL: qwen3:8b
       SHORTSFLOW_WHISPER_MODEL: base
       HOTCLIP_LLM_BASE_URL: http://127.0.0.1:11434/v1
-      HOTCLIP_LLM_MODEL: qwen3:8b
       HOTCLIP_LLM_API_KEY: ollama
 
     steps:
@@ -163,6 +169,71 @@ jobs:
           print("Video source configured. The source will be checked before AI models are installed.")
           PY
 
+      - name: Configure speed and quality profile
+        id: profile
+        env:
+          PERFORMANCE_PROFILE: ${{ inputs.performance_profile }}
+        run: |
+          set -euo pipefail
+          case "${PERFORMANCE_PROFILE:-fast}" in
+            fast)
+              model="qwen3:1.7b"
+              candidates="8"
+              quality="medium"
+              preset="veryfast"
+              workers="3"
+              hq="false"
+              ;;
+            balanced)
+              model="qwen3:4b"
+              candidates="10"
+              quality="medium"
+              preset="fast"
+              workers="3"
+              hq="false"
+              ;;
+            quality)
+              model="qwen3:8b"
+              candidates="10"
+              quality="high"
+              preset="slow"
+              workers="2"
+              hq="true"
+              ;;
+            *)
+              echo "::error::Unknown performance profile: $PERFORMANCE_PROFILE"
+              exit 1
+              ;;
+          esac
+          {
+            echo "model=$model"
+            echo "candidates=$candidates"
+            echo "quality=$quality"
+            echo "preset=$preset"
+            echo "workers=$workers"
+            echo "hq=$hq"
+          } >> "$GITHUB_OUTPUT"
+          echo "Selected $PERFORMANCE_PROFILE profile: model=$model, candidates=$candidates, encode=$quality/$preset, workers=$workers."
+
+      # Restore reusable model and caption-renderer assets from previous runs.
+      - name: Cache Ollama model
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ runner.os }}-${{ inputs.performance_profile }}-shortsflow-v1
+
+      - name: Cache Whisper speech model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/whisper
+          key: whisper-${{ runner.os }}-base-shortsflow-v1
+
+      - name: Cache Remotion caption renderer
+        uses: actions/cache@v4
+        with:
+          path: ~/shortsflow/remotion-video/node_modules
+          key: remotion-${{ runner.os }}-node22-shortsflow-0.10.1-v1
+
       # Fail early on a YouTube bot check, unsupported page, bad file URL, or missing release asset.
       # Do this before installing Ollama / Whisper / HotClip / ShortsFlow models.
       - name: Download and validate the source video first
@@ -196,6 +267,8 @@ jobs:
 
       - name: Start local Ollama and download the free AI model
         timeout-minutes: 120
+        env:
+          LOCAL_LLM_MODEL: ${{ steps.profile.outputs.model }}
         run: |
           set -euo pipefail
           curl -fsSL https://ollama.com/install.sh | sh
@@ -218,7 +291,8 @@ jobs:
             exit 1
           fi
 
-          ollama pull qwen3:8b
+          # The model directory is restored from the Actions cache when available.
+          ollama pull "$LOCAL_LLM_MODEL"
           ollama list
 
       - name: Install ShortsFlow clipping engine
@@ -245,6 +319,13 @@ jobs:
           PODCAST_SOURCE_PATH: ${{ steps.download.outputs.source_path }}
           CONFIRM_RIGHTS: ${{ inputs.confirm_rights }}
           CLIP_ENGINE: ${{ inputs.clip_engine }}
+          LLM_MODEL: ${{ steps.profile.outputs.model }}
+          HOTCLIP_LLM_MODEL: ${{ steps.profile.outputs.model }}
+          SHORTSFLOW_CLIP_COUNT: ${{ steps.profile.outputs.candidates }}
+          SHORTSFLOW_QUALITY: ${{ steps.profile.outputs.quality }}
+          SHORTSFLOW_PRESET: ${{ steps.profile.outputs.preset }}
+          SHORTSFLOW_MAX_WORKERS: ${{ steps.profile.outputs.workers }}
+          SHORTSFLOW_HQ: ${{ steps.profile.outputs.hq }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
