@@ -261,33 +261,44 @@ def source_download_budget() -> int:
 
 
 def find_single_downloaded_video() -> Path:
+    # Search recursively so a downloader that creates a nested folder cannot
+    # leave a completed video invisible to the source detector.
     candidates = [
-        item for item in SOURCE_DIR.iterdir()
+        item for item in SOURCE_DIR.rglob("*")
         if item.is_file()
         and not item.name.endswith((".part", ".info.json", ".json"))
         and item.stat().st_size > 1_000_000
     ]
     if len(candidates) != 1:
+        inventory = [
+            f"{item.relative_to(SOURCE_DIR)} ({item.stat().st_size:,} bytes)"
+            for item in SOURCE_DIR.rglob("*")
+            if item.is_file()
+        ][:20]
+        found = "; ".join(inventory) if inventory else "no files were created"
         fail(
             "Could not identify exactly one downloaded video in the cloud folder. "
-            f"Found {len(candidates)} candidate files."
+            f"Found {len(candidates)} candidate files. Files found: {found}"
         )
     return candidates[0]
 
 
 def download_google_drive_video(source_url: str, max_bytes: int) -> Path:
-    """Download a public Google Drive shared file with gdown's confirmation and resume support."""
+    """Download one public Google Drive file using its original Drive filename."""
     print("Downloading a Google Drive shared video with resumable gdown transfer.")
+    # Let gdown resolve the real Drive filename (including its extension).
+    # Using -O with a bare folder path was interpreted as a file destination
+    # on this runner, so gdown completed the transfer where our scanner missed it.
     command = [
         sys.executable, "-m", "gdown",
         "--continue",
         "--fuzzy",
+        "--no-cookies",
         source_url,
-        "-O", str(SOURCE_DIR),
     ]
     returncode, diagnostic = run_streaming_command(
         command,
-        cwd=ROOT,
+        cwd=SOURCE_DIR,
         timeout_seconds=3 * 60 * 60,
         watch_dir=SOURCE_DIR,
         max_output_bytes=max_bytes,
