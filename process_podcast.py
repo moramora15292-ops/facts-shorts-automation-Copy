@@ -213,7 +213,9 @@ def run_streaming_command(
 
     if timed_out or guard_reason:
         if guard_reason:
-            print(f"::error::DOWNLOAD_GUARD: {guard_reason}", flush=True)
+            guard_line = f"DOWNLOAD_GUARD: {guard_reason}"
+            tail.append(guard_line + "\n")
+            print(f"::error::{guard_line}", flush=True)
         process.terminate()
         try:
             process.wait(timeout=15)
