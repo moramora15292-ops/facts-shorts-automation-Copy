@@ -215,6 +215,16 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Selected $PERFORMANCE_PROFILE profile: model=$model, candidates=$candidates, encode=$quality/$preset, workers=$workers."
 
+      # Fail early on a YouTube bot check, unsupported page, bad file URL, or missing release asset.
+      # Do this before installing Ollama / Whisper / HotClip / ShortsFlow models.
+      - name: Download and validate the source video first
+        id: download
+        timeout-minutes: 65
+        env:
+          PODCAST_URL: ${{ steps.source.outputs.source_url }}
+          CONFIRM_RIGHTS: ${{ inputs.confirm_rights }}
+        run: python process_podcast.py --download-only
+
       # Restore reusable model and caption-renderer assets from previous runs.
       - name: Cache Ollama model
         uses: actions/cache@v4
@@ -233,16 +243,6 @@ jobs:
         with:
           path: ~/shortsflow/remotion-video/node_modules
           key: remotion-${{ runner.os }}-node22-shortsflow-0.10.1-v1
-
-      # Fail early on a YouTube bot check, unsupported page, bad file URL, or missing release asset.
-      # Do this before installing Ollama / Whisper / HotClip / ShortsFlow models.
-      - name: Download and validate the source video first
-        id: download
-        timeout-minutes: 65
-        env:
-          PODCAST_URL: ${{ steps.source.outputs.source_url }}
-          CONFIRM_RIGHTS: ${{ inputs.confirm_rights }}
-        run: python process_podcast.py --download-only
 
       - name: Check out HotClip only when selected
         if: inputs.clip_engine == 'hotclip'
