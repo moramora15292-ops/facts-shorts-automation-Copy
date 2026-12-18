@@ -20,7 +20,7 @@ from collections import deque
 
 import requests
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, unquote, urlencode, urlparse
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -303,9 +303,9 @@ def download_google_drive_video(source_url: str, max_bytes: int) -> Path:
 def download_dropbox_video(source_url: str, max_bytes: int) -> Path:
     """Turn a Dropbox share link into a direct-download link and stream it to disk."""
     parsed = urlparse(source_url)
-    query = dict(__import__("urllib.parse", fromlist=["parse_qsl"]).parse_qsl(parsed.query, keep_blank_values=True))
+    query = dict(parse_qsl(parsed.query, keep_blank_values=True))
     query["dl"] = "1"
-    direct_url = parsed._replace(query=__import__("urllib.parse", fromlist=["urlencode"]).urlencode(query)).geturl()
+    direct_url = parsed._replace(query=urlencode(query)).geturl()
     print("Downloading a Dropbox shared video using its direct-download link.")
     return download_direct_video(direct_url, max_bytes=max_bytes)
 
@@ -340,6 +340,11 @@ def download_direct_video(source_url: str, max_bytes: int | None = None) -> Path
             }
             if suffix not in {".mp4", ".mov", ".webm", ".m4v", ".mkv"}:
                 suffix = extensions.get(content_type, "")
+            if suffix not in {".mp4", ".mov", ".webm", ".m4v", ".mkv"}:
+                disposition = response.headers.get("Content-Disposition", "")
+                filename_match = re.search(r'filename\*?=(?:UTF-8\\'\\')?["\\']?([^;"\\']+)', disposition, re.IGNORECASE)
+                if filename_match:
+                    suffix = Path(unquote(filename_match.group(1))).suffix.lower()
             if not suffix or (not content_type.startswith("video/") and content_type != "application/octet-stream"):
                 fail(
                     "The supplied HTTPS URL did not return a recognized video file. "
