@@ -3,6 +3,7 @@ name: Facts Shorts Automation
 
 on:
   schedule:
+    # Three runs daily (UTC)
     - cron: '0 8 * * *'
     - cron: '0 13 * * *'
     - cron: '0 18 * * *'
@@ -18,90 +19,194 @@ concurrency:
 jobs:
   create-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
 
     steps:
+      # 1. Download repository
       - name: Download repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: true
 
-      - name: Install Python and FFmpeg
-        uses: actions/setup-python@v5
+      # 2. Install Python
+      - name: Install Python
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
+      # 3. Install FFmpeg
       - name: Install FFmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
+          ffmpeg -version
 
-      - name: Prepare project folders
+      # 4. Check required project files
+      - name: Validate project files
         run: |
-          mkdir -p src data dashboard
-          cp create_video.py src/
-          cp publish_youtube.py src/
-          cp publish_tiktok.py src/
-          cp update_status.py src/
-          cp facts.json data/
+          set -e
 
+          for file in \
+            create_video.py \
+            publish_youtube.py \
+            facts.json \
+            requirements.txt
+          do
+            if [ ! -f "$file" ]; then
+              echo "::error::Missing required file: $file"
+              exit 1
+            fi
+          done
+
+          echo "All required project files found."
+
+      # 5. Install Python dependencies
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      # 6. Validate facts database
+      - name: Validate facts database
+        run: |
+          python - <<'PY'
+          import json
+
+          with open("facts.json", encoding="utf-8") as f:
+              facts = json.load(f)
+
+          if not isinstance(facts, list) or not facts:
+              raise ValueError("facts.json must contain a non-empty list")
+
+          print(f"Successfully loaded {len(facts)} facts.")
+          PY
+
+      # 7. Generate video
       - name: Create facts video
         run: |
-          python src/create_video.py
-          
-      
+          python create_video.py
 
+      # 8. Verify generated video
+      - name: Verify generated video
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          extensions = {".mp4", ".mov"}
+          videos = [
+              p for p in Path(".").rglob("*")
+              if p.is_file() and p.suffix.lower() in extensions
+              and "venv" not in p.parts
+              and ".git" not in p.parts
+          ]
+
+          if not videos:
+              raise SystemExit("No generated video found.")
+
+          for video in videos:
+              print(f"Generated: {video} ({video.stat().st_size} bytes)")
+          PY
+
+      # 9. Publish to YouTube
       - name: Publish to YouTube
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
         run: |
-          if [ -z "$YOUTUBE_CLIENT_ID" ] || [ -z "$YOUTUBE_CLIENT_SECRET" ] || [ -z "$YOUTUBE_REFRESH_TOKEN" ]; then
-            echo "YouTube credentials missing. Skipping upload."
-            exit 0
+          set -e
+
+          if [ -z "$YOUTUBE_CLIENT_ID" ] || \
+             [ -z "$YOUTUBE_CLIENT_SECRET" ] || \
+             [ -z "$YOUTUBE_REFRESH_TOKEN" ]; then
+            echo "::error::YouTube credentials are missing."
+            exit 1
           fi
-          python src/publish_youtube.py
 
+          python publish_youtube.py
 
-
+      # 10. Update dashboard even if an earlier step fails
       - name: Update dashboard status
         if: always()
         env:
           RUN_STATUS: ${{ job.status }}
-          RUN_MESSAGE: Automated facts video workflow
+          RUN_MESSAGE: Facts Shorts automation run
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           python - <<'PY'
-          import json, os
+          import json
+          import os
           from pathlib import Path
           from datetime import datetime, timezone
 
-          p = Path("dashboard/status.json")
-          p.parent.mkdir(exist_ok=True)
+          path = Path("dashboard/status.json")
+          path.parent.mkdir(parents=True, exist_ok=True)
+
           try:
-              data = json.loads(p.read_text())
-          except Exception:
+              data = json.loads(path.read_text(encoding="utf-8"))
+          except (FileNotFoundError, json.JSONDecodeError):
               data = {"runs": []}
+
+          if not isinstance(data.get("runs"), list):
+              data["runs"] = []
 
           data["runs"].insert(0, {
               "time": datetime.now(timezone.utc).isoformat(),
               "status": os.environ["RUN_STATUS"],
-              "message": os.environ["RUN_MESSAGE"]
+              "message": os.environ["RUN_MESSAGE"],
+              "run_id": os.environ["RUN_ID"],
+              "attempt": os.environ["RUN_ATTEMPT"],
+              "url": os.environ["RUN_URL"]
           })
+
           data["runs"] = data["runs"][:100]
-          p.write_text(json.dumps(data, indent=2))
+
+          path.write_text(
+              json.dumps(data, indent=2),
+              encoding="utf-8"
+          )
+
+          print("Dashboard status updated.")
           PY
 
+      # 11. Safely synchronize and save dashboard
       - name: Save dashboard status
         if: always()
         run: |
+          set -e
+
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add dashboard/status.json
-          git diff --cached --quiet || git commit -m "Update automation status"
-          git push
+
+          if git diff --cached --quiet; then
+            echo "No dashboard changes to save."
+            exit 0
+          fi
+
+          git commit -m "Update automation status"
+
+          BRANCH="${GITHUB_REF_NAME}"
+
+          for attempt in 1 2 3; do
+            echo "Push attempt $attempt"
+
+            git fetch origin "$BRANCH"
+
+            git rebase -X theirs "origin/$BRANCH"
+
+            if git push origin "HEAD:$BRANCH"; then
+              echo "Dashboard successfully synchronized."
+              exit 0
+            fi
+
+            sleep 3
+          done
+
+          echo "::error::Could not push dashboard status after 3 attempts."
+          exit 1
