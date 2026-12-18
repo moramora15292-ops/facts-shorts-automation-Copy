@@ -21,15 +21,33 @@ Keep these existing GitHub Actions secrets:
 
 They are used only for uploading finished Shorts. Never paste tokens into chat or commit them.
 
-## Run it
+## Run it with a video URL
 
 1. Open this repository's **Actions** tab.
 2. Select **Free AI Podcast Clipper — 5 YouTube Shorts**.
 3. Click **Run workflow**.
-4. Paste a public video-page URL supported by yt-dlp, or a direct HTTPS URL to an actual video file supplied by the rights-holder (MP4, MOV, WebM, M4V or MKV).
+4. Set **Source mode** to `url`, then paste a public video-page URL supported by yt-dlp, or a direct HTTPS URL to an actual video file you are authorized to use (MP4, MOV, WebM, M4V or MKV).
 5. Leave **ShortsFlow** selected for the new editing pipeline, or select **HotClip** to use the original pipeline.
 6. Tick the rights confirmation only when you own the video or have permission to download, edit and republish it.
 7. Start the workflow.
+
+## Run it with a video file from your computer
+
+GitHub's **Run workflow** form does not accept a local file-picker upload. This repository adds a computer-file route using a GitHub Release asset instead. Release assets are separate from Git history, so uploading a video this way does not commit a large video into the source repository.
+
+1. Open this repository's **Releases** page: https://github.com/moramora15292-ops/facts-shorts-automation-Copy/releases
+2. Click **Draft a new release**.
+3. Create a new tag, for example `podcast-upload-01`.
+4. In **Attach binaries by dropping them here or selecting them**, choose your video from your computer. Supported extensions: MP4, MOV, WebM, M4V or MKV.
+5. Publish the release so its asset has a downloadable URL.
+6. Open **Actions → Free AI Podcast Clipper — 5 YouTube Shorts → Run workflow**.
+7. Set **Source mode** to `computer_file`.
+8. Enter the exact release tag (for example `podcast-upload-01`) and exact uploaded filename (for example `my-podcast.mp4`).
+9. Choose **ShortsFlow**, confirm you have the rights to process and republish the video, and start the workflow.
+
+The workflow constructs the release-asset URL automatically, downloads and validates the file first, then installs the AI models and processes it. Do not paste a local path such as `C:\\Users\\...\\video.mp4`; the cloud runner cannot see files on your computer.
+
+**Privacy warning:** this repository is public, so any file attached to one of its published releases is publicly downloadable by anyone. Do not use this upload route for confidential, private, or sensitive videos. GitHub release assets must be smaller than 2 GiB per file. For larger files or private videos, use a private storage provider and supply an authorized direct HTTPS download URL instead.
 
 The first processing stage downloads and checks the input before installing the large AI models. That means an unavailable or blocked source stops early instead of making the runner download Ollama and the speech models first.
 
