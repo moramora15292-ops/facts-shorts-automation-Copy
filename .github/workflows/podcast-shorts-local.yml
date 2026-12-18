@@ -50,7 +50,7 @@ jobs:
           node-version: "22"
 
       - name: Check local media tools and Ollama
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           python --version
@@ -60,7 +60,7 @@ jobs:
           ollama list
 
       - name: Install Python dependencies and ShortsFlow
-        shell: pwsh
+        shell: powershell
         timeout-minutes: 90
         run: |
           $ErrorActionPreference = "Stop"
@@ -73,7 +73,7 @@ jobs:
           shortsflow doctor
 
       - name: Ensure the local AI model is installed
-        shell: pwsh
+        shell: powershell
         timeout-minutes: 120
         run: |
           $ErrorActionPreference = "Stop"
@@ -81,7 +81,7 @@ jobs:
           ollama list
 
       - name: Process the video directly from this PC and publish five Shorts
-        shell: pwsh
+        shell: powershell
         timeout-minutes: 240
         env:
           PODCAST_SOURCE_PATH: ${{ inputs.local_video_path }}
