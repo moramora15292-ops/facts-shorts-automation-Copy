@@ -93,6 +93,14 @@ jobs:
                "REPOSITORY": "owner/repo"},
               "https://drive.google.com/file/d/FILE_ID/view?usp=sharing"
           )
+          # Regression test for the exact reported failure: source_mode stayed
+          # at its default "url" while the Drive link was pasted into cloud_file_url.
+          run_resolver(
+              {"SOURCE_MODE": "url", "PODCAST_URL_INPUT": "",
+               "CLOUD_FILE_URL": "https://drive.google.com/file/d/FILE_ID/view?usp=sharing",
+               "REPOSITORY": "owner/repo"},
+              "https://drive.google.com/file/d/FILE_ID/view?usp=sharing"
+          )
           run_resolver(
               {"SOURCE_MODE": "cloud_link",
                "CLOUD_FILE_URL": "https://www.dropbox.com/s/example/video.mp4?dl=0",
