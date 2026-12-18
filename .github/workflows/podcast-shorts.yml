@@ -107,7 +107,7 @@ jobs:
 
       - name: Download HotClip's local speech and quality models
         working-directory: tools/hotclip
-        run: pnpm cli doctor --download
+        run: pnpm -s cli doctor --download
 
       - name: Download, clip, quality-check and publish five Shorts
         env:
@@ -118,14 +118,3 @@ jobs:
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
         run: python process_podcast.py
 
-      - name: Keep rendered Shorts as a downloadable artifact
-        if: always() && hashFiles('output/podcast-hotclip/*.mp4') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: podcast-shorts-${{ github.run_id }}
-          path: |
-            output/podcast-hotclip/*.mp4
-            output/podcast-hotclip/clips.json
-            output/podcast-hotclip/published.json
-          if-no-files-found: ignore
-          retention-days: 3
