@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       podcast_url:
-        description: YouTube podcast video URL
+        description: YouTube URL or direct HTTPS video-file URL supplied by the rights-holder
         required: true
         type: string
       confirm_rights:
