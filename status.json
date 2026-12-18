@@ -1,1 +1,12 @@
-{"runs":[]}
+{
+  "runs": [
+    {
+      "time": "2026-12-18T14:23:09.151769+00:00",
+      "status": "failure",
+      "message": "Facts Shorts workflow",
+      "run_id": "50314485159",
+      "attempt": "1",
+      "url": "https://github.com/moramora15292-ops/facts-shorts-automation-Copy/actions/runs/50314485159"
+    }
+  ]
+}
