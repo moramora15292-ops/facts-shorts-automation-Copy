@@ -12,7 +12,7 @@ A GitHub Actions project for creating narrated facts Shorts and turning authoriz
 - Retry-friendly workflow and per-run logs.
 
 ## Important reality about "free"
-GitHub Actions is free for standard runners in public repositories; private repositories have monthly included minutes and limits. Rendering three videos/day can consume meaningful compute. Keep this repository public only if you are comfortable exposing source code (never secrets). Do not commit credentials, tokens, or generated private media.
+GitHub Actions is free for standard runners in public repositories; private repositories have monthly included minutes and limits. Podcast clipping uses substantial CPU, memory and temporary disk; the public runner is currently free but has finite resources and a six-hour per-job limit. Keep this repository public only if you are comfortable exposing source code (never secrets). Do not commit credentials, tokens, or generated private media.
 AI voice uses the Edge TTS service through an unofficial client. Availability and terms can change. This project does not include a paid AI video-generation API. It creates motion-graphic videos with narration, captions and backgrounds.
 TikTok direct publishing is not guaranteed until your developer app and `video.publish` scope are approved and audited. An unaudited app's direct posts are restricted to private viewing.
 
@@ -25,7 +25,7 @@ TikTok direct publishing is not guaranteed until your developer app and `video.p
    - `YOUTUBE_REFRESH_TOKEN`
    - Optional: `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_ACCESS_TOKEN`, `TIKTOK_OPEN_ID`
 4. Enable Actions for the repository.
-5. Run the workflow manually once. It creates one video and attempts YouTube publishing.
+5. Run the legacy facts workflow manually for a facts-video test, or run the podcast workflow described below.
 6. Configure TikTok only after completing TikTok developer registration, OAuth consent, `video.publish` approval, creator-info/consent UX, and app audit. Set repository variable `ENABLE_TIKTOK=true` only then.
 
 ## Free local podcast clipping
@@ -43,5 +43,5 @@ After the first successful Pages deployment, open the repository's GitHub Pages 
 
 ## Safety and quality
 - Fact bank entries include a source URL. Review facts before publishing; automated fact generation is not enabled by default because an unrestricted LLM endpoint cannot be guaranteed free or reliable.
-- Add only facts you have rights to use; do not reuse other creators' videos or copyrighted audio.
-- The starter does not guarantee three successful posts every day: service outages, API quotas, review, OAuth expiry and platform policy can block publishing.
+- Add only facts you have rights to use; do not reuse other creators' videos or copyrighted audio without explicit permission or another valid reuse right.
+- Neither workflow guarantees successful publishing on every run: service outages, API quotas, source restrictions, OAuth expiry and platform policy can block publishing.
