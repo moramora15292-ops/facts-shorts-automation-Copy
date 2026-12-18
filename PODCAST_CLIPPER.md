@@ -47,7 +47,27 @@ GitHub's **Run workflow** form does not accept a local file-picker upload. This 
 
 The workflow constructs the release-asset URL automatically, downloads and validates the file first, then installs the AI models and processes it. Do not paste a local path such as `C:\\Users\\...\\video.mp4`; the cloud runner cannot see files on your computer.
 
-**Privacy warning:** this repository is public, so any file attached to one of its published releases is publicly downloadable by anyone. Do not use this upload route for confidential, private, or sensitive videos. GitHub release assets must be smaller than 2 GiB per file. For larger files or private videos, use a private storage provider and supply an authorized direct HTTPS download URL instead.
+**Privacy warning:** this repository is public, so any file attached to one of its published releases is publicly downloadable by anyone. Do not use this upload route for confidential, private, or sensitive videos. GitHub release assets must be smaller than 2 GiB per file. For larger files, use the cloud-link mode below.
+
+## Run it with a large video (Google Drive or Dropbox)
+
+For a video larger than GitHub's 2 GiB release-asset limit, use a shared cloud file link instead of attaching the file to a GitHub Release.
+
+1. Upload the source video to **Google Drive** or **Dropbox**.
+2. For Google Drive, open **Share → General access → Anyone with the link → Viewer**, then copy the link. Google Drive's owner/account storage and download quotas still apply.
+3. For Dropbox, create a shared link that allows the workflow to download the file.
+4. Open **Actions → Free AI Podcast Clipper — 5 YouTube Shorts → Run workflow**.
+5. Set **Source mode** to `cloud_link`.
+6. Paste the Google Drive or Dropbox shared link into **Cloud file URL**.
+7. Choose ShortsFlow, confirm you own or are allowed to republish the video, and start the workflow.
+
+Google Drive links are downloaded using `gdown`, which handles Drive's large-file confirmation page and supports resuming interrupted downloads. Dropbox shared links are converted to direct-download links automatically. The source file is not committed to this public repository.
+
+### The real maximum size
+
+The download code has an 8 GiB hard ceiling, but it also checks free disk space before downloading and reserves 6 GiB for Ollama, Whisper, the clipper, and rendering. Therefore, the actual permitted size is **the smaller of 8 GiB or the runner's current free disk minus 6 GiB**. An interrupted Google Drive download can be resumed if the same run environment and partial file are still present; a new GitHub Actions run starts on a fresh machine.
+
+The free `ubuntu-latest` runner has 14 GB of SSD in total, not 14 GB reserved for the source video. If the input is larger than the workflow's calculated safe budget, it stops before filling the disk and tells you to use a smaller/compressed file or process it on a computer with more free storage. A paid larger GitHub runner or a properly secured self-hosted runner is needed for inputs that exceed the standard runner's capacity. Do not expect a 20–50 GB source file to fit on the standard free runner.
 
 The first processing stage downloads and checks the input before installing the large AI models. That means an unavailable or blocked source stops early instead of making the runner download Ollama and the speech models first.
 
@@ -57,7 +77,7 @@ The workflow uses yt-dlp's standard public extractors for supported websites. It
 
 YouTube sometimes blocks cloud-hosted GitHub runners with bot verification, including for videos that can be watched in a normal browser. Updating yt-dlp can fix some extractor bugs, but it cannot guarantee that YouTube will serve a file to a particular cloud runner. No legitimate downloader can promise to download every YouTube video: private, deleted, age-gated, members-only, region-restricted, DRM-protected, login-required or bot-blocked sources may not be downloadable by this workflow.
 
-When YouTube blocks a page, use an actual direct HTTPS video-file URL provided by the rights-holder, or obtain the source file through the creator's authorized download/export route. A YouTube watch-page URL is not a direct video file. The direct-file downloader validates HTTPS, follows only HTTPS redirects, recognizes common video formats, streams the download, and enforces a 4 GB limit.
+When YouTube blocks a page, use an actual direct HTTPS video-file URL provided by the rights-holder, or obtain the source file through the creator's authorized download/export route. A YouTube watch-page URL is not a direct video file. The direct-file downloader validates HTTPS, follows only HTTPS redirects, recognizes common video formats, streams the download, and enforces the available disk budget. Google Drive and Dropbox shared-file links are supported by the cloud-link input mode.
 
 For **your own uploads**, YouTube's official supported path is YouTube Studio's Download action, or Google Takeout for a bulk export. YouTube Help says Studio downloads are MP4 and may be 720p or 360p; YouTube says you cannot download other users' videos through that feature. Upload the exported file to a permitted HTTPS file host or use a direct video-file URL in this workflow. See [YouTube's download instructions](https://support.google.com/youtube/answer/56100) and [Google Takeout](https://takeout.google.com/).
 
