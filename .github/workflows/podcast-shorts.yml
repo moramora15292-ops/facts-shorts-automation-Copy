@@ -35,6 +35,7 @@ jobs:
     env:
       OLLAMA_HOST: 127.0.0.1:11434
       LOCAL_LLM_URL: http://127.0.0.1:11434/api/chat
+      LOCAL_LLM_MODEL: qwen3:8b
       LLM_PROVIDER: ollama
       LLM_MODEL: qwen3:8b
       SHORTSFLOW_WHISPER_MODEL: base
