@@ -13,6 +13,8 @@ import re
 import shutil
 import subprocess
 import sys
+
+import requests
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -39,14 +41,19 @@ def require_environment() -> str:
     source_url = os.environ.get("PODCAST_URL", "").strip()
     rights_confirmed = os.environ.get("CONFIRM_RIGHTS", "").strip().lower() == "true"
 
-    host = (urlparse(source_url).hostname or "").lower()
-    valid_host = (
+    parsed = urlparse(source_url)
+    host = (parsed.hostname or "").lower()
+    is_youtube = (
         host == "youtu.be"
         or host == "youtube.com"
         or host.endswith(".youtube.com")
     )
-    if not source_url or not valid_host:
-        fail("Enter a valid youtube.com or youtu.be video URL in the workflow input.")
+    is_direct_https = parsed.scheme == "https" and bool(host) and not is_youtube
+    if not source_url or not (is_youtube or is_direct_https):
+        fail(
+            "Enter a YouTube URL or an HTTPS direct video-file URL supplied by "
+            "the rights-holder. Plain HTTP and other website pages are not accepted."
+        )
     if not rights_confirmed:
         fail(
             "Rights confirmation is required. Only process videos you own or are "
@@ -75,14 +82,85 @@ def require_environment() -> str:
     return source_url
 
 
-def run_download(source_url: str) -> Path:
-    """Download a normal YouTube source with yt-dlp; do not use cookies/proxies."""
+def prepare_source_dir() -> None:
     SOURCE_DIR.mkdir(parents=True, exist_ok=True)
     for item in SOURCE_DIR.iterdir():
         if item.is_file():
             item.unlink()
         elif item.is_dir():
             shutil.rmtree(item)
+
+
+def download_direct_video(source_url: str) -> Path:
+    """Fetch a rights-holder-provided HTTPS video file without account cookies."""
+    parsed = urlparse(source_url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        fail("Direct video sources must use HTTPS.")
+
+    print("Downloading a direct HTTPS video file supplied by the rights-holder.")
+    try:
+        with requests.get(
+            source_url,
+            stream=True,
+            timeout=(20, 120),
+            allow_redirects=True,
+            headers={"User-Agent": "FactsShortsAutomation/1.0"},
+        ) as response:
+            response.raise_for_status()
+            if urlparse(response.url).scheme != "https":
+                fail("The direct video URL redirected away from HTTPS; refusing the download.")
+
+            content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+            suffix = Path(urlparse(response.url).path).suffix.lower()
+            extensions = {
+                "video/mp4": ".mp4",
+                "video/quicktime": ".mov",
+                "video/webm": ".webm",
+                "video/x-m4v": ".m4v",
+                "video/x-matroska": ".mkv",
+            }
+            if suffix not in {".mp4", ".mov", ".webm", ".m4v", ".mkv"}:
+                suffix = extensions.get(content_type, "")
+            if not suffix or (not content_type.startswith("video/") and content_type != "application/octet-stream"):
+                fail(
+                    "The supplied HTTPS URL did not return a recognized video file. "
+                    "Use a direct MP4, MOV, WebM, M4V or MKV file URL, not a web page."
+                )
+
+            total = 0
+            max_bytes = 4 * 1024**3
+            content_length = response.headers.get("Content-Length")
+            if content_length and int(content_length) > max_bytes:
+                fail("The direct video exceeds the 4 GB safety limit.")
+
+            video_path = SOURCE_DIR / ("podcast" + suffix)
+            with video_path.open("wb") as output:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > max_bytes:
+                        output.close()
+                        video_path.unlink(missing_ok=True)
+                        fail("The direct video exceeded the 4 GB safety limit during download.")
+                    output.write(chunk)
+    except requests.RequestException as exc:
+        fail(f"Could not download the direct HTTPS video file: {exc}")
+
+    if total < 1_000_000:
+        video_path.unlink(missing_ok=True)
+        fail("The direct video file is unexpectedly small; refusing to process it.")
+    print(f"Downloaded source: {video_path.name} ({total:,} bytes)")
+    return video_path
+
+
+def run_download(source_url: str) -> Path:
+    """Download a public YouTube source normally, or a supplied HTTPS video file."""
+    prepare_source_dir()
+    host = (urlparse(source_url).hostname or "").lower()
+    is_youtube = host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+    if not is_youtube:
+        return download_direct_video(source_url)
 
     template = str(SOURCE_DIR / "podcast.%(ext)s")
     command = [
@@ -118,10 +196,17 @@ def run_download(source_url: str) -> Path:
         print(completed.stderr[-12000:], flush=True)
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout or "yt-dlp returned an unknown error")[-6000:]
+        if "Sign in to confirm you’re not a bot" in detail or "Sign in to confirm you're not a bot" in detail:
+            fail(
+                "YouTube blocked automated public extraction for this video (bot verification). "
+                "This workflow intentionally does not use browser cookies, account sessions, "
+                "proxies, or access-control bypasses. Use a direct HTTPS video-file URL supplied "
+                "by the rights-holder, or choose a source YouTube makes publicly downloadable."
+            )
         fail(
-            "YouTube source download failed. The video may be unavailable to normal "
-            "public extraction, exceed the 4 GB safety cap, or require access that "
-            "this workflow is not configured to bypass.\n" + detail
+            "YouTube source download failed through normal public extraction. The video may be "
+            "unavailable, exceed the 4 GB safety cap, or require access this workflow does not "
+            "use. No login or restriction bypass was attempted.\n" + detail
         )
 
     candidates: list[Path] = []
