@@ -6,6 +6,7 @@ on:
     paths:
       - "process_podcast.py"
       - ".github/workflows/podcast-shorts.yml"
+      - ".github/workflows/podcast-shorts-local.yml"
       - ".github/workflows/validate-podcast-automation.yml"
       - "requirements.txt"
   workflow_dispatch:
@@ -47,10 +48,16 @@ jobs:
           for required in (
               "--download-only", "--process-only", "def run_shortsflow",
               "def download_google_drive_video", "def download_dropbox_video",
-              "def source_download_budget", "YOUTUBE_REFRESH_TOKEN"
+              "def source_download_budget", "allow_local_source=args.process_only",
+              "YOUTUBE_REFRESH_TOKEN"
           ):
               assert required in script, f"missing integration: {required}"
           assert "gdown>=" in Path("requirements.txt").read_text(encoding="utf-8")
+
+          local_workflow = yaml.safe_load(Path(".github/workflows/podcast-shorts-local.yml").read_text(encoding="utf-8"))
+          local_runner = local_workflow["jobs"]["clip-and-publish-local"]["runs-on"]
+          assert all(label in local_runner for label in ("self-hosted", "Windows", "X64", "podcast-local"))
+          assert "--process-only" in local_workflow["jobs"]["clip-and-publish-local"]["steps"][-2]["run"]
 
           steps = workflow["jobs"]["clip-and-publish"]["steps"]
           resolver = next(step for step in steps if step.get("id") == "source")
