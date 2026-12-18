@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from collections import deque
 
 import requests
@@ -34,6 +35,9 @@ CLIP_STDOUT = ROOT / "output" / "hotclip-cli.json"
 CLIP_STDERR = ROOT / "output" / "hotclip-cli.log"
 YOUTUBE_SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 MIN_CLIPS_REQUIRED = 5
+MAX_SOURCE_BYTES = 8 * 1024**3
+PROCESSING_DISK_RESERVE_BYTES = 6 * 1024**3
+MIN_DISK_HEADROOM_BYTES = 1 * 1024**3
 
 
 def fail(message: str, exit_code: int = 1) -> None:
@@ -116,6 +120,9 @@ def run_streaming_command(
     env: dict | None = None,
     stdout_path: Path | None = None,
     stderr_path: Path | None = None,
+    watch_dir: Path | None = None,
+    max_output_bytes: int | None = None,
+    min_free_bytes: int = 0,
 ) -> tuple[int | None, str]:
     """Run a child process with live log output, a bounded runtime and a short error tail.
 
@@ -174,14 +181,39 @@ def run_streaming_command(
     reader = threading.Thread(target=drain, daemon=True)
     reader.start()
     timed_out = False
-    try:
-        process.wait(timeout=timeout_seconds)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        print(
-            f"::warning::Process exceeded its {timeout_seconds // 60}-minute timeout; stopping it.",
-            flush=True,
-        )
+    guard_reason = None
+    started_at = time.monotonic()
+    while process.poll() is None:
+        if time.monotonic() - started_at > timeout_seconds:
+            timed_out = True
+            print(
+                f"::warning::Process exceeded its {timeout_seconds // 60}-minute timeout; stopping it.",
+                flush=True,
+            )
+            break
+        if watch_dir is not None:
+            current_bytes = sum(
+                item.stat().st_size for item in watch_dir.rglob("*")
+                if item.is_file() and not item.name.endswith(".part")
+            )
+            free_bytes = shutil.disk_usage(watch_dir).free
+            if max_output_bytes is not None and current_bytes > max_output_bytes:
+                guard_reason = (
+                    f"Downloaded source exceeded the available safe budget of "
+                    f"{max_output_bytes / 1024**3:.2f} GiB."
+                )
+                break
+            if min_free_bytes and free_bytes < min_free_bytes:
+                guard_reason = (
+                    f"Download stopped to preserve disk space. Only "
+                    f"{free_bytes / 1024**3:.2f} GiB remains free."
+                )
+                break
+        time.sleep(3)
+
+    if timed_out or guard_reason:
+        if guard_reason:
+            print(f"::error::DOWNLOAD_GUARD: {guard_reason}", flush=True)
         process.terminate()
         try:
             process.wait(timeout=15)
@@ -197,7 +229,88 @@ def run_streaming_command(
 
     return (None if timed_out else int(process.returncode or 0)), "".join(tail)
 
-def download_direct_video(source_url: str) -> Path:
+def source_download_budget() -> int:
+    """Allow a large source only when the runner can still reserve room for AI models and rendering."""
+    free_bytes = shutil.disk_usage(ROOT).free
+    budget = min(MAX_SOURCE_BYTES, free_bytes - PROCESSING_DISK_RESERVE_BYTES)
+    if budget < 512 * 1024**2:
+        fail(
+            "This GitHub runner does not have enough free disk space for a large source video. "
+            f"Current free space: {free_bytes / 1024**3:.2f} GiB; "
+            f"required reserve for AI models/rendering: {PROCESSING_DISK_RESERVE_BYTES / 1024**3:.0f} GiB. "
+            "Use a smaller/compressed source or process the large file on a computer with more disk space."
+        )
+    print(
+        f"Large-file safety check: up to {budget / 1024**3:.2f} GiB can be downloaded "
+        f"while preserving {PROCESSING_DISK_RESERVE_BYTES / 1024**3:.0f} GiB for processing."
+    )
+    return budget
+
+
+def find_single_downloaded_video() -> Path:
+    candidates = [
+        item for item in SOURCE_DIR.iterdir()
+        if item.is_file()
+        and not item.name.endswith((".part", ".info.json", ".json"))
+        and item.stat().st_size > 1_000_000
+    ]
+    if len(candidates) != 1:
+        fail(
+            "Could not identify exactly one downloaded video in the cloud folder. "
+            f"Found {len(candidates)} candidate files."
+        )
+    return candidates[0]
+
+
+def download_google_drive_video(source_url: str, max_bytes: int) -> Path:
+    """Download a public Google Drive shared file with gdown's confirmation and resume support."""
+    print("Downloading a Google Drive shared video with resumable gdown transfer.")
+    command = [
+        sys.executable, "-m", "gdown",
+        "--continue",
+        "--fuzzy",
+        source_url,
+        "-O", str(SOURCE_DIR),
+    ]
+    returncode, diagnostic = run_streaming_command(
+        command,
+        cwd=ROOT,
+        timeout_seconds=3 * 60 * 60,
+        watch_dir=SOURCE_DIR,
+        max_output_bytes=max_bytes,
+        min_free_bytes=MIN_DISK_HEADROOM_BYTES,
+    )
+    if returncode != 0:
+        if "DOWNLOAD_GUARD:" in diagnostic:
+            fail(
+                "Google Drive download was safely stopped before filling the runner disk. "
+                "This video is too large for the available GitHub runner storage. "
+                "Use a smaller/compressed file or process it on your own computer."
+            )
+        fail(
+            "Google Drive could not provide the shared file. Check that sharing is set to "
+            "'Anyone with the link can view', that the link points to one video file, "
+            "and that Google Drive has not temporarily limited downloads.\n" + diagnostic[-5000:]
+        )
+    video_path = find_single_downloaded_video()
+    if video_path.stat().st_size > max_bytes:
+        video_path.unlink(missing_ok=True)
+        fail("Google Drive video exceeded the available safe download budget; file removed.")
+    print(f"Downloaded Google Drive source: {video_path.name} ({video_path.stat().st_size:,} bytes)")
+    return video_path
+
+
+def download_dropbox_video(source_url: str, max_bytes: int) -> Path:
+    """Turn a Dropbox share link into a direct-download link and stream it to disk."""
+    parsed = urlparse(source_url)
+    query = dict(__import__("urllib.parse", fromlist=["parse_qsl"]).parse_qsl(parsed.query, keep_blank_values=True))
+    query["dl"] = "1"
+    direct_url = parsed._replace(query=__import__("urllib.parse", fromlist=["urlencode"]).urlencode(query)).geturl()
+    print("Downloading a Dropbox shared video using its direct-download link.")
+    return download_direct_video(direct_url, max_bytes=max_bytes)
+
+
+def download_direct_video(source_url: str, max_bytes: int | None = None) -> Path:
     """Fetch a rights-holder-provided HTTPS video file without account cookies."""
     parsed = urlparse(source_url)
     if parsed.scheme != "https" or not parsed.hostname:
@@ -234,10 +347,13 @@ def download_direct_video(source_url: str) -> Path:
                 )
 
             total = 0
-            max_bytes = 4 * 1024**3
+            max_bytes = max_bytes or source_download_budget()
             content_length = response.headers.get("Content-Length")
             if content_length and int(content_length) > max_bytes:
-                fail("The direct video exceeds the 4 GB safety limit.")
+                fail(
+                    "The direct video is larger than the safe download budget for this runner: "
+                    f"{max_bytes / 1024**3:.2f} GiB. Use a smaller/compressed source or local processing."
+                )
 
             video_path = SOURCE_DIR / ("podcast" + suffix)
             with video_path.open("wb") as output:
@@ -248,7 +364,10 @@ def download_direct_video(source_url: str) -> Path:
                     if total > max_bytes:
                         output.close()
                         video_path.unlink(missing_ok=True)
-                        fail("The direct video exceeded the 4 GB safety limit during download.")
+                        fail(
+                            "The direct video exceeded the runner's safe disk budget during download. "
+                            "Use a smaller/compressed source or local processing."
+                        )
                     output.write(chunk)
     except requests.RequestException as exc:
         fail(f"Could not download the direct HTTPS video file: {exc}")
@@ -266,9 +385,16 @@ def run_download(source_url: str) -> Path:
     parsed = urlparse(source_url)
     host = (parsed.hostname or "").lower()
     is_youtube = host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+    max_bytes = source_download_budget()
+
+    if host in {"drive.google.com", "docs.google.com"}:
+        return download_google_drive_video(source_url, max_bytes)
+    if host == "dropbox.com" or host.endswith(".dropbox.com") or host.endswith(".dropboxusercontent.com"):
+        return download_dropbox_video(source_url, max_bytes)
+
     direct_extensions = {".mp4", ".mov", ".webm", ".m4v", ".mkv"}
     if not is_youtube and Path(parsed.path).suffix.lower() in direct_extensions:
-        return download_direct_video(source_url)
+        return download_direct_video(source_url, max_bytes=max_bytes)
 
     template = str(SOURCE_DIR / "podcast.%(ext)s")
     command = [
@@ -283,7 +409,7 @@ def run_download(source_url: str) -> Path:
         "--extractor-retries", "3",
         "--js-runtimes", "deno",
         "--write-info-json",
-        "--max-filesize", "4G",
+        "--max-filesize", f"{max_bytes // (1024 * 1024)}M",
         "-f", "bv*[height<=1080]+ba/b[height<=1080]",
         "--merge-output-format", "mp4",
         "-o", template,
@@ -297,6 +423,9 @@ def run_download(source_url: str) -> Path:
         command,
         cwd=ROOT,
         timeout_seconds=60 * 60,
+        watch_dir=SOURCE_DIR,
+        max_output_bytes=max_bytes,
+        min_free_bytes=MIN_DISK_HEADROOM_BYTES,
     )
     if returncode is None:
         fail(
@@ -304,6 +433,11 @@ def run_download(source_url: str) -> Path:
             "Use a shorter/lower-bitrate authorized source or a direct HTTPS video file."
         )
     if returncode != 0:
+        if "DOWNLOAD_GUARD:" in diagnostic:
+            fail(
+                "The public source download was stopped to protect the GitHub runner's disk space. "
+                "Use a smaller/compressed source or process the large video on your computer."
+            )
         detail = (diagnostic or "yt-dlp returned an unknown error")[-6000:]
         if "Sign in to confirm you’re not a bot" in detail or "Sign in to confirm you're not a bot" in detail:
             fail(
@@ -334,8 +468,11 @@ def run_download(source_url: str) -> Path:
     video_path = candidates[0]
     if video_path.stat().st_size < 1_000_000:
         fail("Downloaded source is unexpectedly small; refusing to process it.")
-    if video_path.stat().st_size > 4 * 1024**3:
-        fail("The merged source exceeds the 4 GB safety limit for the free runner disk. Use a shorter or lower-bitrate authorized source.")
+    if video_path.stat().st_size > max_bytes:
+        fail(
+            "The downloaded source exceeded the available safe runner disk budget. "
+            "Use a smaller/compressed source or local processing."
+        )
     info_path = video_path.with_suffix(".info.json")
     if not info_path.is_file():
         print("::warning::YouTube metadata sidecar was not created; replay heatmap/chapter hints may be unavailable.")
