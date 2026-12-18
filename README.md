@@ -34,6 +34,8 @@ The `Free AI Podcast Clipper — 5 YouTube Shorts` workflow now defaults to [Sho
 
 **Use a video from your computer:** create a [GitHub Release](https://github.com/moramora15292-ops/facts-shorts-automation-Copy/releases), attach your MP4/MOV/WebM/M4V/MKV file, publish it, then run the workflow with **Source mode = computer_file**, the release tag and exact asset filename. Release assets on this public repository are public downloads; do not upload confidential videos. GitHub release assets must be smaller than 2 GiB each.
 
+**Use a larger video:** upload it to Google Drive or Dropbox, create a share link, and run with **Source mode = cloud_link**. Google Drive downloads use resumable `gdown`; Dropbox links are converted to direct-download links. The download has an 8 GiB hard ceiling and a live free-disk guard that reserves 6 GiB for AI and rendering. The standard GitHub Ubuntu runner has only 14 GB total SSD, so larger inputs may require a local or larger runner. See `PODCAST_CLIPPER.md` for the exact steps.
+
 **YouTube download limitation:** no tool can guarantee that every YouTube page can be downloaded. YouTube may block GitHub cloud runners with bot verification; updating yt-dlp cannot remove a server-side block. Use a direct HTTPS video-file URL supplied by the rights-holder when the public page is unavailable to the runner. Read `PODCAST_CLIPPER.md` for exact instructions and limitations.
 
 ## YouTube OAuth
