@@ -1,0 +1,3 @@
+[submodule "tools/chopify"]
+	path = tools/chopify
+	url = https://github.com/mehbul/chopify.git
