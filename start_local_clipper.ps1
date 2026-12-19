@@ -10,10 +10,9 @@ if (-not (Test-Path (Join-Path $EngineDir "dashboard.py"))) {
     Write-Host "The clipping engine is missing. Run .\install_local_clipper.ps1 again." -ForegroundColor Red
     exit 1
 }
-Start-Process "http://127.0.0.1:8765"
 Push-Location $EngineDir
 try {
-    & $Python dashboard.py --host 127.0.0.1 --port 8765
+    & $Python dashboard.py --port 8765
 } finally {
     Pop-Location
 }
