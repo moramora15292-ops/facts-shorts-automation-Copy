@@ -22,7 +22,7 @@ Requirements:
 1. Clone this repository with submodules:
 
    ```powershell
-   git clone --recurse-submodules https://github.com/moramora15292-ops/facts-shorts-automation-Copy.git
+   git clone --branch product/local-first-clipper-research --recurse-submodules https://github.com/moramora15292-ops/facts-shorts-automation-Copy.git
    cd facts-shorts-automation-Copy
    ```
 
@@ -45,7 +45,7 @@ The installer creates a virtual environment inside `tools/chopify/.venv` and ins
 Install Git, Python 3.11/3.12 and a full FFmpeg build first, then run:
 
 ```bash
-git clone --recurse-submodules https://github.com/moramora15292-ops/facts-shorts-automation-Copy.git
+git clone --branch product/local-first-clipper-research --recurse-submodules https://github.com/moramora15292-ops/facts-shorts-automation-Copy.git
 cd facts-shorts-automation-Copy
 ./install_local_clipper.sh
 ./start_local_clipper.sh
