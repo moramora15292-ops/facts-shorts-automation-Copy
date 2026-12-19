@@ -3,3 +3,10 @@ output/
 *.mp3
 .env
 __pycache__/
+
+# Local-first clipper dependencies, model cache and user projects
+tools/chopify/.venv/
+tools/chopify/projects/
+tools/chopify/work/
+tools/chopify/clips/
+tools/chopify/.models/
