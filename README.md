@@ -18,7 +18,7 @@ This repository now integrates a pinned, MIT-licensed local clipping engine. It 
 **Quick start:** clone with submodules, install Git + Python 3.11/3.12 + a full FFmpeg build, then run:
 
 ```powershell
-git clone --recurse-submodules https://github.com/moramora15292-ops/facts-shorts-automation-Copy.git
+git clone --branch product/local-first-clipper-research --recurse-submodules https://github.com/moramora15292-ops/facts-shorts-automation-Copy.git
 cd facts-shorts-automation-Copy
 .\install_local_clipper.ps1
 .\start_local_clipper.ps1
