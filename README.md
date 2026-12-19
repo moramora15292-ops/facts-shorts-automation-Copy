@@ -24,7 +24,9 @@ cd facts-shorts-automation-Copy
 .\start_local_clipper.ps1
 ```
 
-Open `http://127.0.0.1:8765`. The first processing run downloads the default speech model (about 480 MB); it is cached for later offline processing. See [Local App Setup](docs/LOCAL_APP.md) for requirements, Linux/macOS instructions, low-memory guidance and limitations.
+Open `http://127.0.0.1:8765`. The first processing run downloads the Whisper Tiny model; it is cached for later offline processing. See [Local App Setup](docs/LOCAL_APP.md) for requirements, Linux/macOS instructions, low-memory guidance and limitations.
+
+This integration includes a hardware-aware profile for 8 GB systems. The installer selects Whisper Tiny on CPU, limits each run to five clips, caps common CPU math threads and skips the optional Parakeet runtime. **Important:** bundled faster-whisper/CTranslate2 wheels require 64-bit x86 with SSE4.1; some older Core Duo CPUs are incompatible. Run `.\check_local_clipper_hardware.ps1` and read [Low-spec profile](docs/LOW_SPEC_PROFILE.md) before installing. The installer performs an SSE4.1 check and stops if the processor is unsupported.
 
 The engine is pinned to a reviewed upstream commit; update it deliberately after testing. The local dashboard binds to loopback only. Do not expose it to the internet. This integration is not a claim that every OpusClip feature is implemented: its split-screen uses adjustable fixed crop centers, not automatic speaker diarization.
 
