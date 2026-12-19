@@ -13,18 +13,25 @@ function Fail($Message) {
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Fail "Git is required. Install Git for Windows, reopen PowerShell, and retry."
 }
-$Python = $null
-foreach ($Candidate in @("py -3.11", "py -3.12", "python")) {
-    try {
-        $Parts = $Candidate.Split(" ")
-        $Version = & $Parts[0] $Parts[1..($Parts.Length-1)] --version 2>$null
-        if ($LASTEXITCODE -eq 0 -and $Version -match "Python 3\.(11|12)\.") {
-            $Python = $Candidate
+$PythonExe = $null
+$PythonArgs = @()
+if (Get-Command py -ErrorAction SilentlyContinue) {
+    foreach ($Version in @("3.11", "3.12")) {
+        $Check = & py "-$Version" --version 2>$null
+        if ($LASTEXITCODE -eq 0 -and $Check -match "Python 3\.$($Version.Split('.')[1])\.") {
+            $PythonExe = "py"
+            $PythonArgs = @("-$Version")
             break
         }
-    } catch {}
+    }
 }
-if (-not $Python) {
+if (-not $PythonExe -and (Get-Command python -ErrorAction SilentlyContinue)) {
+    $Check = & python --version 2>$null
+    if ($LASTEXITCODE -eq 0 -and $Check -match "Python 3\.(11|12)\.") {
+        $PythonExe = "python"
+    }
+}
+if (-not $PythonExe) {
     Fail "Python 3.11 or 3.12 is required. Install it from https://www.python.org/downloads/windows/"
 }
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or
@@ -58,8 +65,7 @@ if ($Actual -ne $PinnedCommit) { Fail "Engine revision mismatch. Expected $Pinne
 
 $VenvPython = Join-Path $EngineDir ".venv\Scripts\python.exe"
 if (-not (Test-Path $VenvPython)) {
-    $Parts = $Python.Split(" ")
-    & $Parts[0] $Parts[1..($Parts.Length-1)] -m venv (Join-Path $EngineDir ".venv")
+    & $PythonExe @PythonArgs -m venv (Join-Path $EngineDir ".venv")
     if ($LASTEXITCODE -ne 0) { Fail "Could not create the Python virtual environment." }
 }
 & $VenvPython -m pip install --upgrade pip
