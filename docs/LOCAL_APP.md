@@ -69,3 +69,20 @@ No performance guarantee is made for every 4 GB machine. The first installation 
 ## Updating the engine
 
 The submodule is intentionally pinned for reproducibility. Review upstream changes, licenses and tests before changing the pin. Do not run an automatic `git pull` of the engine on every launch.
+
+## Release smoke-test checklist
+
+Before marking this integration ready for general users, complete these checks on a real Windows machine:
+
+- [ ] Clone with submodules and verify the pinned revision.
+- [ ] Run the PowerShell installer from a clean Python 3.11 installation.
+- [ ] Confirm FFmpeg reports H.264/libx264, AAC and libass support.
+- [ ] Start Studio and verify it listens only on 127.0.0.1:8765.
+- [ ] Import a rights-cleared 10-minute sample MP4.
+- [ ] Complete first-run model download and transcription.
+- [ ] Review at least three candidate clips and correct a caption.
+- [ ] Export MP4 and SRT; verify duration, aspect ratio, resolution and audio with ffprobe.
+- [ ] Restart Studio and confirm the project can be resumed/reopened.
+- [ ] Repeat with an 8 GB CPU-only profile and record peak RAM and elapsed time.
+
+Do not describe the app as production-ready until this manual checklist and a longer podcast test have passed. GitHub CI validates source checkout and syntax only; it does not run an AI transcription/render benchmark.
