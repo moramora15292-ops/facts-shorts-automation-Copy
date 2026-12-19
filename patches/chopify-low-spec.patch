@@ -1,7 +1,7 @@
 diff --git a/projects.py b/projects.py
 --- a/projects.py
 +++ b/projects.py
-@@ -29,4 +29,4 @@
+@@ -29,5 +29,5 @@
 -DEFAULT_OPTIONS = {"aspect": "16:9", "fit": "cover", "style": "default", "tighten": False,
 -                   "loudnorm": False, "whisper_model": "medium", "device": "cpu",
 -                   "asr": "parakeet",
@@ -10,3 +10,4 @@ diff --git a/projects.py b/projects.py
 +                   "loudnorm": False, "whisper_model": "tiny", "device": "cpu",
 +                   "asr": "whisper",
 +                   "min_len": 20, "max_len": 120, "max_clips": 5,
+                    "min_score": 8.0, "preferred_len": None,
