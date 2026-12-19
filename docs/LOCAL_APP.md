@@ -12,14 +12,6 @@ This repository now includes a pinned integration of [Chopify](https://github.co
 
 This is an integration of an existing open-source engine, not a claim that every OpusClip feature has been implemented. In particular, its podcast split-screen uses adjustable fixed crop centers; it is not automatic diarization or guaranteed speaker tracking. Virality scores are editing suggestions, not view predictions.
 
-## 8 GB / older Intel CPU profile
-
-See [LOW_SPEC_PROFILE.md](LOW_SPEC_PROFILE.md). The installer now applies a small patch that defaults Studio to Whisper Tiny on CPU, 9:16, a maximum of five clips and 20–120 second candidates. It installs core dependencies without optional sherpa-onnx/Parakeet and caps common math-library threads in the launch scripts.
-
-**Compatibility warning:** CTranslate2's prebuilt x86-64 CPU wheels require SSE4.1. A first-generation Intel Core Duo, or an older Core 2 Duo without SSE4.1, may not run this transcription stack at all. The installer checks for 64-bit Python and SSE4.1 and stops with an explanation rather than repeatedly retrying. See [CTranslate2 hardware support](https://opennmt.net/CTranslate2/hardware_support.html). The Intel graphics adapter is not used for CUDA acceleration.
-
-Before processing a long podcast, run `.check_local_clipper_hardware.ps1` and confirm the exact CPU model. If the installer reports missing SSE4.1, send the exact model name; a separate whisper.cpp backend compiled for that CPU would be required. Do not promise this version will run on an unspecified Core Duo.
-
 ## Windows setup
 
 Requirements:
@@ -65,11 +57,11 @@ cd facts-shorts-automation-Copy
 - **8 GB RAM:** practical starting point for CPU-only transcription and rendering, but speed depends heavily on CPU, source resolution and duration.
 - **16 GB RAM:** more headroom for larger models and concurrent operations.
 
-No performance guarantee is made for every 4 GB machine. The first installation needs internet and free disk space; after code, dependencies and model weights are cached, local-file processing can run offline.
+No performance guarantee is made for every 4 GB machine. The first installation needs internet and free disk space; after code, dependencies and models are cached, local-file processing can run offline.
 
 ## Security and rights
 
-- The dashboard must remain bound to loopback (`127.0.0.1`). Do not expose port 8765 to the LAN or public internet.
+- The dashboard must remain bound to loopback (`127.0.0.1`). Do not expose it to the LAN or public internet.
 - Only process media you own or are authorized to download, edit and publish.
 - The local app does not need the existing YouTube OAuth secrets. Publishing remains a separate, explicit workflow.
 - Do not upload private media to public GitHub Releases or commit source videos.
