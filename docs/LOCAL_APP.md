@@ -12,6 +12,14 @@ This repository now includes a pinned integration of [Chopify](https://github.co
 
 This is an integration of an existing open-source engine, not a claim that every OpusClip feature has been implemented. In particular, its podcast split-screen uses adjustable fixed crop centers; it is not automatic diarization or guaranteed speaker tracking. Virality scores are editing suggestions, not view predictions.
 
+## 8 GB / older Intel CPU profile
+
+See [LOW_SPEC_PROFILE.md](LOW_SPEC_PROFILE.md). The installer applies a small patch that defaults Studio to Whisper Tiny on CPU, vertical 9:16, a maximum of five clips and 20–120 second candidates. It installs core dependencies without optional sherpa-onnx/Parakeet and caps common math-library threads in the launcher.
+
+**Compatibility warning:** CTranslate2's prebuilt x86-64 CPU wheels require SSE4.1. A first-generation Intel Core Duo, or an older Core 2 Duo without SSE4.1, may not run this transcription stack. The installer checks 64-bit Python and SSE4.1 and stops with an explanation. See [CTranslate2 hardware support](https://opennmt.net/CTranslate2/hardware_support.html). The Intel graphics adapter is not used for CUDA acceleration.
+
+Before processing a long podcast, run `.\check_local_clipper_hardware.ps1` and confirm the exact CPU model. If the installer reports missing SSE4.1, send the exact model name; a separate whisper.cpp backend compiled for that CPU would be required.
+
 ## Windows setup
 
 Requirements:
@@ -38,7 +46,7 @@ Requirements:
 
 4. Open `http://127.0.0.1:8765`. Add a local video file and select **Find clips**.
 
-The installer creates a virtual environment inside `tools/chopify/.venv` and installs its Python requirements. The default Parakeet int8 speech model is downloaded on first processing (upstream documents approximately 480 MB). It is cached locally for later/offline use. You can select a smaller Whisper model or skip ASR for gameplay/action footage in the engine's settings/CLI.
+The installer creates a virtual environment inside `tools/chopify/.venv`, installs the core local dependencies (without optional Parakeet), and applies the low-spec defaults. Whisper Tiny is downloaded on first transcription and cached for later offline use.
 
 ## macOS / Linux
 
