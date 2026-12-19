@@ -1,0 +1,59 @@
+name: Local Clipper Integration
+
+on:
+  push:
+    branches: ["product/**"]
+    paths:
+      - ".gitmodules"
+      - "tools/chopify"
+      - "install_local_clipper.ps1"
+      - "start_local_clipper.ps1"
+      - "install_local_clipper.sh"
+      - "start_local_clipper.sh"
+      - "docs/LOCAL_APP.md"
+      - "docs/LOW_SPEC_PROFILE.md"
+      - "patches/chopify-low-spec.patch"
+      - "check_local_clipper_hardware.ps1"
+      - ".github/workflows/local-clipper-integration.yml"
+  pull_request:
+    paths:
+      - ".gitmodules"
+      - "tools/chopify"
+      - "install_local_clipper.ps1"
+      - "start_local_clipper.ps1"
+      - "install_local_clipper.sh"
+      - "start_local_clipper.sh"
+      - "docs/LOCAL_APP.md"
+      - "docs/LOW_SPEC_PROFILE.md"
+      - "patches/chopify-low-spec.patch"
+      - "check_local_clipper_hardware.ps1"
+      - ".github/workflows/local-clipper-integration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-and-syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Verify pinned engine and license
+        run: |
+          test -f tools/chopify/chopify.py
+          test -f tools/chopify/dashboard.py
+          test -f tools/chopify/LICENSE
+          git -C tools/chopify rev-parse HEAD
+          grep -q "MIT License" tools/chopify/LICENSE
+      - name: Verify low-spec patch applies cleanly
+        run: git -C tools/chopify apply --check "$GITHUB_WORKSPACE/patches/chopify-low-spec.patch"
+      - name: Compile upstream Python modules
+        run: python -m compileall -q tools/chopify
+      - name: Check shell installer syntax
+        run: bash -n install_local_clipper.sh start_local_clipper.sh

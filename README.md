@@ -11,6 +11,25 @@ A GitHub Actions project for creating narrated facts Shorts and turning authoriz
 - A simple GitHub Pages dashboard fed by a JSON status file.
 - Retry-friendly workflow and per-run logs.
 
+## Run the local AI video clipper (Windows first)
+
+This repository now integrates a pinned, MIT-licensed local clipping engine. It has a browser dashboard, local transcription and clip discovery, caption editing, project recovery and MP4/SRT exports. The app runs on your own computer; no AI API key or cloud account is required for its core workflow.
+
+**Quick start:** clone with submodules, install Git + Python 3.11/3.12 + a full FFmpeg build, then run:
+
+```powershell
+git clone --branch product/local-first-clipper-research --recurse-submodules https://github.com/moramora15292-ops/facts-shorts-automation-Copy.git
+cd facts-shorts-automation-Copy
+.\install_local_clipper.ps1
+.\start_local_clipper.ps1
+```
+
+Open `http://127.0.0.1:8765`. The first processing run downloads the Whisper Tiny model; it is cached for later offline processing. See [Local App Setup](docs/LOCAL_APP.md) for requirements, Linux/macOS instructions, low-memory guidance and limitations.
+
+This integration includes a hardware-aware profile for 8 GB systems. The installer selects Whisper Tiny on CPU, limits each run to five clips, caps common CPU math threads and skips the optional Parakeet runtime. **Important:** bundled faster-whisper/CTranslate2 wheels require 64-bit x86 with SSE4.1; some older Core Duo CPUs are incompatible. Run `.\check_local_clipper_hardware.ps1` and read [Low-spec profile](docs/LOW_SPEC_PROFILE.md) before installing. The installer performs an SSE4.1 check and stops if the processor is unsupported.
+
+The engine is pinned to a reviewed upstream commit; update it deliberately after testing. The local dashboard binds to loopback only. Do not expose it to the internet. This integration is not a claim that every OpusClip feature is implemented: its split-screen uses adjustable fixed crop centers, not automatic speaker diarization.
+
 ## Important reality about "free"
 GitHub Actions is free for standard runners in public repositories; private repositories have monthly included minutes and limits. Podcast clipping uses substantial CPU, memory and temporary disk; the public runner is currently free but has finite resources and a six-hour per-job limit. Keep this repository public only if you are comfortable exposing source code (never secrets). Do not commit credentials, tokens, or generated private media.
 AI voice uses the Edge TTS service through an unofficial client. Availability and terms can change. This project does not include a paid AI video-generation API. It creates motion-graphic videos with narration, captions and backgrounds.
