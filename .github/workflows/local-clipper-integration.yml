@@ -24,6 +24,9 @@ on:
       - "install_local_clipper.sh"
       - "start_local_clipper.sh"
       - "docs/LOCAL_APP.md"
+      - "docs/LOW_SPEC_PROFILE.md"
+      - "patches/chopify-low-spec.patch"
+      - "check_local_clipper_hardware.ps1"
       - ".github/workflows/local-clipper-integration.yml"
   workflow_dispatch:
 
